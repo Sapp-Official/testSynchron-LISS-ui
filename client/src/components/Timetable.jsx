@@ -149,7 +149,7 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
 
         return (
             <MotionConfig reducedMotion="user">
-                {notice && <div className="mx-3 pb-10 timetable-notice-perch">{homepet}{notice}</div>}
+                {notice && <div className={`mx-3 pb-10${homepet ? ' timetable-notice-perch' : ''}`}>{homepet}{notice}</div>}
             </MotionConfig>
         );
     }

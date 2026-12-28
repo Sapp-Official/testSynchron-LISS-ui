@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS app_notes (
   id TEXT PRIMARY KEY,
   student_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
   subject TEXT NOT NULL,
+  subject_id TEXT NULL,
   title TEXT NOT NULL,
   content TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -79,7 +80,7 @@ CREATE TABLE IF NOT EXISTS app_assignments (
   student_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   subject TEXT NOT NULL,
-  due_date TIMESTAMPTZ NOT NULL,
+  due_date TIMESTAMPTZ NULL,
   status TEXT NOT NULL DEFAULT 'Pending',
   priority TEXT NOT NULL DEFAULT 'Medium',
   notes TEXT NOT NULL DEFAULT '',
@@ -88,6 +89,8 @@ CREATE TABLE IF NOT EXISTS app_assignments (
 );
 
 CREATE INDEX IF NOT EXISTS app_assignments_student_id_idx ON app_assignments (student_id);
+ALTER TABLE app_assignments ALTER COLUMN due_date DROP NOT NULL;
+ALTER TABLE app_assignments ADD COLUMN IF NOT EXISTS subject_id TEXT NULL;
 
 ALTER TABLE system_state ADD COLUMN IF NOT EXISTS version TEXT NOT NULL DEFAULT '1.0.0';
 

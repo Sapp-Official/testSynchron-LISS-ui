@@ -1194,7 +1194,8 @@ const formatAssignment = (row) => ({
     id: row.id,
     title: row.title,
     subject: row.subject,
-    dueDate: row.due_date,
+    subjectId: row.subject_id || null,
+    dueDate: row.due_date ? new Date(row.due_date).toISOString().slice(0, 10) : null,
     status: row.status,
     priority: row.priority,
     notes: row.notes || '',
@@ -1211,16 +1212,21 @@ const formatMemoryTask = (task) => {
 const normalizeTaskInput = (id, body) => {
     const title = typeof body?.title === 'string' ? body.title.trim() : '';
     const subject = typeof body?.subject === 'string' ? body.subject.trim() : '';
-    const dueDate = typeof body?.dueDate === 'string' ? body.dueDate : '';
+    const subjectId = typeof body?.subjectId === 'string' ? body.subjectId.trim() : '';
+    const dueDate = typeof body?.dueDate === 'string' ? body.dueDate : null;
     const notes = typeof body?.notes === 'string' ? body.notes : '';
-    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return null;
-    const parsedDueDate = new Date(`${dueDate}T00:00:00.000Z`);
-    if (Number.isNaN(parsedDueDate.getTime()) || parsedDueDate.toISOString().slice(0, 10) !== dueDate) return null;
+    if (!title) return null;
+    if (dueDate !== null) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return null;
+        const parsedDueDate = new Date(`${dueDate}T00:00:00.000Z`);
+        if (Number.isNaN(parsedDueDate.getTime()) || parsedDueDate.toISOString().slice(0, 10) !== dueDate) return null;
+    }
 
     return {
         id: String(id),
         title: title.slice(0, 140),
         subject: subject.slice(0, 80),
+        subjectId: subjectId.slice(0, 160) || null,
         dueDate,
         status: body?.status === 'Completed' ? 'Completed' : 'Pending',
         priority: 'Medium',
@@ -1239,7 +1245,7 @@ app.get('/api/tasks', requireStudentAuth, async (req, res) => {
         }
 
         const result = await db.query(
-            `SELECT id, title, subject, due_date, status, priority, notes, created_at, updated_at
+            `SELECT id, title, subject, subject_id, due_date, status, priority, notes, created_at, updated_at
              FROM app_assignments
              WHERE student_id = $1
              ORDER BY due_date ASC, created_at DESC`,
@@ -1256,7 +1262,7 @@ app.put('/api/tasks/:id', requireStudentAuth, async (req, res) => {
     try {
         const studentId = String(req.user.studentId);
         const task = normalizeTaskInput(req.params.id, req.body);
-        if (!task) return res.status(400).json({ error: 'A task title and due date are required' });
+        if (!task) return res.status(400).json({ error: 'A task title and valid due date are required' });
 
         if (!isDbEnabled) {
             const index = assignments.findIndex((item) => item.id === task.id && String(item.studentId) === studentId);
@@ -1273,18 +1279,19 @@ app.put('/api/tasks/:id', requireStudentAuth, async (req, res) => {
 
         const result = await db.query(
             `INSERT INTO app_assignments (
-                id, student_id, title, subject, due_date, status, priority, notes, created_at, updated_at
-             ) VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, NOW(), NOW())
+                id, student_id, title, subject, subject_id, due_date, status, priority, notes, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, NOW(), NOW())
              ON CONFLICT (id) DO UPDATE SET
                 title = EXCLUDED.title,
                 subject = EXCLUDED.subject,
+                subject_id = EXCLUDED.subject_id,
                 due_date = EXCLUDED.due_date,
                 status = EXCLUDED.status,
                 notes = EXCLUDED.notes,
                 updated_at = NOW()
              WHERE app_assignments.student_id = $2
-             RETURNING id, title, subject, due_date, status, priority, notes, created_at, updated_at`,
-            [task.id, studentId, task.title, task.subject, task.dueDate, task.status, task.priority, task.notes]
+             RETURNING id, title, subject, subject_id, due_date, status, priority, notes, created_at, updated_at`,
+            [task.id, studentId, task.title, task.subject, task.subjectId, task.dueDate, task.status, task.priority, task.notes]
         );
         if (!result.rows[0]) return res.status(404).json({ error: 'Task not found' });
         res.json({ task: formatAssignment(result.rows[0]) });

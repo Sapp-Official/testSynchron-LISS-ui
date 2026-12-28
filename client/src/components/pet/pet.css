@@ -3,8 +3,8 @@
 .pet-shelf .pet { pointer-events: auto; }
 .homepet-perch.pet-shelf { position: absolute; top: -2.6rem; right: 0.35rem; bottom: auto; width: 5.25rem; height: 3.5rem; z-index: 8; pointer-events: none; }
 .homepet-perch.pet-shelf .pet { pointer-events: auto; }
-.timetable-notice-perch { position: relative; padding-top: 2.3rem; }
-.timetable-notice-perch > .homepet-perch { top: 0; right: 0.75rem; }
+.timetable-notice-perch { position: relative; }
+.timetable-notice-perch > .homepet-perch { top: -2.3rem; right: 0.75rem; }
 @media (min-width: 768px) { .pet-shelf { right: 24px; bottom: 20px; } }
 
 /* The pet is drawn on a small canvas that's moved round the ring. The button goes with it, and is only somewhere to press. */

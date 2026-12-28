@@ -1505,7 +1505,7 @@ function App() {
                             )}
 
                             {currentView === 'calendar' && <CalendarView user={user} />}
-                            {currentView === 'tasks' && <TasksView />}
+                            {currentView === 'tasks' && <TasksView completeTimetable={completeTimetable} />}
 
                             {currentView === 'transit' && user?.role === 'Admin' && <TransitView />}
 
