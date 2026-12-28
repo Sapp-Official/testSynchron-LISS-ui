@@ -62,17 +62,6 @@ export default defineConfig({
             }
           },
           {
-            urlPattern: ({ url, request }) => url.origin === 'https://student.sbhs.net.au' && url.pathname.startsWith('/api/') && request.method === 'GET',
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'sbhs-data',
-              networkTimeoutSeconds: 8,
-              expiration: { maxEntries: 200, maxAgeSeconds: 14 * 24 * 60 * 60, purgeOnQuotaError: true },
-              cacheableResponse: { statuses: [200] },
-              plugins: [offlineMarker]
-            }
-          },
-          {
             urlPattern: ({ url, request, sameOrigin }) => sameOrigin && request.method === 'GET'
               && /^\/api\/(students\/|award-scheme\/|clipboard\/|canvas-links|system\/status|build-notes|users\/[^/]+\/preferences)/.test(url.pathname),
             handler: 'NetworkFirst',

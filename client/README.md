@@ -1,6 +1,6 @@
-# SBHS Timetable App
+# Synchron Timetable App
 
-A modern, responsive timetable application built with React, Vite, and Tailwind CSS, designed for the SBHS Student Portal API.
+A modern, responsive timetable application built with React, Vite, and Tailwind CSS.
 
 ## Features
 
@@ -27,31 +27,20 @@ A modern, responsive timetable application built with React, Vite, and Tailwind 
     npm run dev
     ```
 
-## Deployment Guide (Vercel)
+## Sign-in and LISS
 
-Your production URL is: `https://timetable-sbhs-gcdd.vercel.app/`
-
-### 1. Configure SBHS Developer Portal
-1.  Log in to the execution SBHS Developer Portal.
-2.  Select your App.
-3.  In the **Redirect URIs** field, add exactly:
-    ```
-    https://timetable-sbhs-gcdd.vercel.app/
-    ```
-    *(Note: If you also develop locally, keep `http://localhost:5173/` in the list as well)*
-
-### 2. Configure Vercel Environment Variables
-Go to your **Vercel Project Settings > Environment Variables** and ensure these allow-listed values are set:
-
-| Variable | Value |
-|----------|-------|
-| `VITE_SBHS_CLIENT_ID` | *Your App ID* |
-| `VITE_SBHS_REDIRECT_URI` | `https://timetable-sbhs-gcdd.vercel.app/` |
-| `SBHS_CLIENT_SECRET` | *Your App Secret* (server only) |
-
-The client secret is only read by the server, which exchanges sign-in codes with SBHS. Never put it in a `VITE_` variable: those are built into the public JavaScript.
-
-**Important:** After updating variables in Vercel, you must go to **Deployments** and click **Redeploy** on the latest commit for changes to take effect.
+Sign-in uses a 6-digit code sent by email (`POST /api/auth/otp/send`, `POST /api/auth/otp/verify`).
+After signing in, students can add a passkey in Settings and sign in with Windows Hello, Face ID or Touch ID instead.
+Set `BETTER_AUTH_SECRET`, `RESEND_API_KEY` and `EMAIL_FROM` (and optional `ADMIN_EMAILS`) in
+`server/.env`. Without `RESEND_API_KEY`, development prints the code to the server console.
+Passkeys use the site's own address and `BETTER_AUTH_SECRET`. Set `NEXT_PUBLIC_APP_URL`, `PASSKEY_RP_ID` or `PASSKEY_ORIGINS` only when the public address or a proxy differs from the request host. In local development, open the app at `http://localhost:8099` (not `127.0.0.1`) so the browser accepts passkeys.
+Sessions, codes, passkeys and passkey challenges use the configured Postgres database, or memory when no database is set.
+Google sign-in from Synchron-LISS is not ported yet.
+Timetables come from the LISS receiver at `POST /api/liss`
+(credentials in `LISS_SCHOOL_CODE` or legacy `LISS_SCHOOL`, plus `LISS_USERNAME`, `LISS_PASSWORD` and `LISS_HASH_SALT`, set in `server/.env`).
+`GET /api/timetable` returns the signed-in student's LISS timetable. Without LISS
+data, the app falls back to the made-up data in `src/services/mockData.js` and
+empty timetable days.
 
 ## Architecture
 

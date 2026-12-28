@@ -1,20 +1,16 @@
 import { format } from 'date-fns';
+import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { hasCycleClasses, isV2Day, normalizeV2Complete, normalizeV2Day, rememberSubjectColours } from '../utils/timetable';
 import { clearPageCache, loadSaved, noteTrouble, setServingCachedData, track, troubleSince } from '../utils/pageCache';
 import { isFresh, timetableAge, TODAY } from '../utils/freshness';
 export { onCachedDataChange } from '../utils/pageCache';
 import { normaliseList, normaliseIssuedAward, normaliseIssuedPrize, normaliseRollover, normaliseAward, normaliseHouse, normaliseNomination, normalisePrize } from '../utils/awardScheme';
 
-const CLIENT_ID = import.meta.env.VITE_SBHS_CLIENT_ID?.trim();
-const REDIRECT_URI = import.meta.env.VITE_SBHS_REDIRECT_URI?.trim();
+import { mockDailyNews } from './mockData';
 
-const AUTH_ENDPOINT = 'https://auth.sbhs.net.au/authorize';
-const API_BASE_URL = 'https://student.sbhs.net.au/api';
 const SYSTEM_API_URL = import.meta.env.VITE_ADMIN_API_URL || '/api';
-const TOKEN_ENDPOINT = `${SYSTEM_API_URL}/auth/token`;
-const STAGING_ACCESS_RESTRICTED_MESSAGE = 'Access restricted to authorized staging testers.';
 
-const PRIVATE_CACHES = ['sbhs-data', 'app-data'];
+const PRIVATE_CACHES = ['app-data'];
 const clearOfflineData = async () => {
     dayCache.clear();
     clearPageCache();
@@ -47,212 +43,148 @@ const timedFetch = async (url, options = {}, timeoutMs) => {
     return response;
 };
 
-const requestToken = (params) => timedFetch(TOKEN_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params)
-});
+// Email-code sign-in. The session lives under neutral keys so the rest of the app keeps the same shape.
+export const SESSION_TOKEN_KEY = 'synchron_session_token';
 
-export const SCOPES = 'all-ro openid profile email ns.sbhs.au/r/student_app';
-
-export const getOauthConfig = () => ({
-  clientId: CLIENT_ID || '(Not configured)',
-  redirectUri: REDIRECT_URI || '(Not configured)',
-});
-
-export const performLogin = () => {
-  if (!CLIENT_ID || !REDIRECT_URI) {
-    alert("Configuration Error: Missing Client ID or Redirect URI in .env");
-    return;
-  }
-
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const state = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-  sessionStorage.setItem('sbhs_auth_state', state);
-
-  const params = new URLSearchParams({
-    client_id: CLIENT_ID,
-    response_type: 'code',
-    scope: SCOPES,
-    redirect_uri: REDIRECT_URI,
-    state: state
-  });
-
-  window.location.href = `${AUTH_ENDPOINT}?${params.toString()}`;
+const saveSession = (token, user) => {
+    localStorage.setItem(SESSION_TOKEN_KEY, token);
+    localStorage.setItem('cached_user', JSON.stringify(user));
 };
 
-export const checkAuthState = (returnedState) => {
-  const expected = sessionStorage.getItem('sbhs_auth_state');
-  sessionStorage.removeItem('sbhs_auth_state');
-  return !expected || expected === returnedState;
-};
-
-export const exchangeToken = async (code) => {
-  try {
-    const response = await requestToken({
-      grant_type: 'authorization_code',
-      code,
-      redirect_uri: REDIRECT_URI
-    });
-
-    if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        console.error("Token exchange error:", errorData);
-        const error = new Error(errorData.error_description || errorData.error || `Token exchange failed: ${response.statusText}`);
-        error.status = response.status;
-        if (response.status === 403 && error.message === STAGING_ACCESS_RESTRICTED_MESSAGE) {
-            clearTokens();
-            localStorage.removeItem('cached_user');
-        }
-        throw error;
-    }
-
-    const data = await response.json();
-    await clearOfflineData();
-    storeTokens(data);
-    localStorage.setItem('sbhs_token_scope', SCOPES);
-    return data;
-  } catch (error) {
-    console.error("Auth Error:", error);
-    throw error;
-  }
-};
-
-const getAccessToken = () => localStorage.getItem('sbhs_access_token');
-
-const storeTokens = (data) => {
-    localStorage.setItem('sbhs_access_token', data.access_token);
-    if (data.refresh_token) localStorage.setItem('sbhs_refresh_token', data.refresh_token);
-    localStorage.setItem('sbhs_token_expiry', String(Date.now() + data.expires_in * 1000));
-};
-
-const clearTokens = () => {
-    ['sbhs_access_token', 'sbhs_refresh_token', 'sbhs_token_expiry', 'sbhs_token_scope'].forEach(key => localStorage.removeItem(key));
-};
-
-export const isScopeOutdated = () => {
-    const currentScope = localStorage.getItem('sbhs_token_scope');
-    const hasSession = !!localStorage.getItem('sbhs_access_token') || !!localStorage.getItem('sbhs_refresh_token');
-    return hasSession && currentScope !== SCOPES;
-};
-
-const hasFreshToken = () => {
-    const expiry = parseInt(localStorage.getItem('sbhs_token_expiry'), 10);
-    return !!getAccessToken() && Date.now() < expiry - 60 * 1000;
-};
-
-let refreshInFlight = null;
-const REFRESH_LOCK = 'sbhs-token-refresh';
-
-const withRefreshLock = (task) => (typeof navigator !== 'undefined' && navigator.locks?.request
-    ? navigator.locks.request(REFRESH_LOCK, task)
-    : task());
-
-const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-
-const runRefresh = async (forced) => {
-    const refreshToken = localStorage.getItem('sbhs_refresh_token');
-    if (!refreshToken || !CLIENT_ID) return null;
-    try {
-        const response = await requestToken({ grant_type: 'refresh_token', refresh_token: refreshToken });
-        if (!response.ok) {
-            if (response.status === 403) {
-                const errorData = await response.json().catch(() => ({}));
-                const error = new Error(errorData.error_description || errorData.error || 'Token refresh was forbidden.');
-                error.status = response.status;
-                if (error.message === STAGING_ACCESS_RESTRICTED_MESSAGE) {
-                    clearTokens();
-                    localStorage.removeItem('cached_user');
-                }
-                throw error;
-            }
-            if (response.status === 400 || response.status === 401) {
-                for (let i = 0; i < 3; i++) {
-                    if (localStorage.getItem('sbhs_refresh_token') !== refreshToken) return getAccessToken();
-                    await sleep(500);
-                }
-                if (localStorage.getItem('sbhs_refresh_token') === refreshToken) {
-                    notifyReauthRequired();
-                } else return getAccessToken();
-            }
-            return null;
-        }
-        const data = await response.json();
-        storeTokens(data);
-        return data.access_token;
-    } catch (error) {
-        console.error('Token refresh failed:', error);
-        if (error?.status === 403) throw error;
-        return null;
-    }
-};
-
-export const refreshAccessToken = ({ forced = true } = {}) => {
-    if (refreshInFlight) return refreshInFlight;
-    if (!localStorage.getItem('sbhs_refresh_token') || !CLIENT_ID) return Promise.resolve(null);
-
-    const startingToken = localStorage.getItem('sbhs_access_token');
-    refreshInFlight = withRefreshLock(async () => {
-        const accessNow = localStorage.getItem('sbhs_access_token');
-        if (accessNow && accessNow !== startingToken && hasFreshToken()) return accessNow;
-        if (!forced && hasFreshToken()) return accessNow;
-        return runRefresh(forced);
-    }).finally(() => {
-        refreshInFlight = null;
-    });
-    return refreshInFlight;
-};
-
-const sessionLapsed = () => !localStorage.getItem('sbhs_refresh_token');
-const notifyReauthRequired = () => window.dispatchEvent(new CustomEvent('synchron:reauth-required'));
-
-export const getValidAccessToken = async () => {
-    if (hasFreshToken()) return getAccessToken();
-    if (!navigator.onLine) return getAccessToken();
-    return refreshAccessToken({ forced: false });
-};
-
-export const logout = (redirectToLogin = false) => {
+/** A new sign-in starts clean, so the previous student's saved data is never read. */
+const completeSignIn = async ({ token, user }) => {
     const theme = localStorage.getItem('theme');
     localStorage.clear();
     if (theme) localStorage.setItem('theme', theme);
+    await clearOfflineData();
+    saveSession(token, user);
+    return user;
+};
+
+const authRequest = async (path, body) => {
+    const response = await timedFetch(`${SYSTEM_API_URL}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const error = new Error(data.message || data.error || `Sign-in failed (${response.status})`);
+        error.code = data.code || '';
+        error.status = response.status;
+        error.data = data;
+        throw error;
+    }
+    return data;
+};
+
+export const sendOtp = (email) => authRequest('/auth/otp/send', { email });
+
+export const verifyOtp = async (email, otp) => {
+    const data = await authRequest('/auth/otp/verify', { email, otp });
+    return completeSignIn(data);
+};
+
+const authedRequest = async (path, { method = 'GET', body } = {}) => {
+    const token = await getValidAccessToken();
+    if (!token) {
+        const error = new Error('Sign in required.');
+        error.code = 'UNAUTHORIZED';
+        error.status = 401;
+        throw error;
+    }
+    const response = await timedFetch(`${SYSTEM_API_URL}${path}`, {
+        method,
+        headers: {
+            Authorization: `Bearer ${token}`,
+            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const error = new Error(data.message || data.error || `Request failed (${response.status})`);
+        error.code = data.code || '';
+        error.status = response.status;
+        error.data = data;
+        throw error;
+    }
+    return data;
+};
+
+export const fetchPasskeys = async () => {
+    const data = await authedRequest('/auth/passkeys');
+    return data.passkeys || [];
+};
+
+export const registerPasskey = async (name = 'Passkey') => {
+    const { challengeId, options } = await authedRequest('/auth/passkeys/register/options', { method: 'POST', body: {} });
+    const response = await startRegistration({ optionsJSON: options });
+    return authedRequest('/auth/passkeys/register/verify', { method: 'POST', body: { challengeId, response, name } });
+};
+
+export const removePasskey = (id) => authedRequest(`/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+export const signInWithPasskey = async () => {
+    const { challengeId, options } = await authRequest('/auth/passkeys/sign-in/options', {});
+    const response = await startAuthentication({ optionsJSON: options });
+    const data = await authRequest('/auth/passkeys/sign-in/verify', { challengeId, response });
+    return completeSignIn(data);
+};
+
+/** Plain messages for errors the browser raises for passkeys. */
+export const passkeyBrowserMessage = (error, { signIn = false } = {}) => {
+    if (error?.name === 'NotAllowedError') return signIn ? 'Passkey sign-in was cancelled or timed out. Try again or use an email code.' : 'Passkey setup was cancelled or timed out.';
+    if (error?.name === 'InvalidStateError') return 'This device already has a passkey for Synchron.';
+    if (error?.name === 'NotSupportedError') return signIn ? 'Passkeys are not available in this browser. Use your email instead.' : 'Passkeys are not available in this browser.';
+    if (error?.name === 'SecurityError') return 'Passkeys need a site address like localhost or a domain name. Open the app there and try again.';
+    return '';
+};
+
+// Re-open the sign-in screen for someone whose session has ended.
+export const performLogin = () => {
+    localStorage.removeItem(SESSION_TOKEN_KEY);
+    localStorage.removeItem('cached_user');
+    window.location.href = '/';
+};
+
+export const checkAuthState = () => true;
+export const exchangeToken = async () => {
+    throw new Error('Email sign-in is handled on the landing page.');
+};
+
+const getAccessToken = () => localStorage.getItem(SESSION_TOKEN_KEY);
+export const isScopeOutdated = () => false;
+export const refreshAccessToken = async () => getAccessToken();
+export const getValidAccessToken = async () => getAccessToken();
+export const logout = (redirectToLogin = false) => {
+    const theme = localStorage.getItem('theme');
+    const token = getAccessToken();
+    if (token) {
+        fetch(`${SYSTEM_API_URL}/auth/logout`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+            keepalive: true
+        }).catch(() => {});
+    }
+    localStorage.clear();
+    if (theme) localStorage.setItem('theme', theme);
     clearOfflineData().finally(() => {
-        if (redirectToLogin === true) {
-            performLogin();
-        } else {
-            window.location.href = '/';
-        }
+        window.location.href = '/';
     });
 };
 
-export const isAuthenticated = () => hasFreshToken() || (!!getAccessToken() && !!localStorage.getItem('sbhs_refresh_token'));
+export const isAuthenticated = () => !!getAccessToken();
 
+// The school portal API is gone. These return the made-up data in mockData.js.
 async function fetchWithAuth(endpoint) {
-    const token = await getValidAccessToken();
-    if (!token) {
-        if (sessionLapsed()) notifyReauthRequired();
-        throw new Error("No access token");
+    if (endpoint.startsWith('/dailynews/list.json')) {
+        return { ...mockDailyNews, date: format(new Date(), 'yyyy-MM-dd') };
     }
-
-    const send = (bearer) => timedFetch(`${API_BASE_URL}${endpoint}`, {
-        headers: { 'Authorization': `Bearer ${bearer}` }
-    });
-    let response = await send(token);
-    if (response.status === 401) {
-        const fresh = await refreshAccessToken();
-        if (fresh) response = await send(fresh);
-    }
-
-    if (!response.ok) {
-        if (response.status === 401 && sessionLapsed()) {
-            notifyReauthRequired();
-        }
-        const errorData = await response.json().catch(() => ({}));
-        const error = new Error(errorData.error_description || errorData.error || `API Error ${response.status}: ${endpoint}`);
-        error.status = response.status;
-        throw error;
-    }
-    return response.json();
+    if (endpoint.startsWith('/diarycalendar/events.json')) return [];
+    if (endpoint.startsWith('/calendar/days.json')) return {};
+    if (endpoint.startsWith('/calendar/terms.json')) return { terms: {} };
+    return {};
 }
 
 const DAY_CACHE_LIMIT = 120;
@@ -530,7 +462,18 @@ export const fetchDailyNews = async (date) => {
     return fetchWithAuth(`/dailynews/list.json${dateStr}`);
 };
 
-export const fetchUserInfo = async () => fetchWithAuth('/details/userinfo.json');
+export const fetchUserInfo = async () => {
+    const token = await getValidAccessToken();
+    const response = await timedFetch(`${SYSTEM_API_URL}/auth/me`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!response.ok) {
+        const error = new Error(`Failed to fetch user info (${response.status})`);
+        error.status = response.status;
+        throw error;
+    }
+    return response.json();
+};
 
 export const fetchCalendarEvents = async (from, to) => {
     const params = new URLSearchParams();
@@ -555,6 +498,7 @@ export const fetchUpdates = async () => {
     const response = await timedFetch(`${SYSTEM_API_URL}/updates`, { headers: { Authorization: `Bearer ${token}` } });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+        if (response.status === 401) window.dispatchEvent(new Event('synchron:reauth-required'));
         const error = new Error(data.error_description || data.error || `Updates failed: ${response.status}`);
         error.status = response.status;
         throw error;

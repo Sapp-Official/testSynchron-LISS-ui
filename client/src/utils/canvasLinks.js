@@ -1,6 +1,6 @@
-export const DEFAULT_CANVAS_HOST = 'sydneyboyshigh.instructure.com';
+export const DEFAULT_CANVAS_HOST = 'canvas.instructure.com';
 export const WELLIO_HOST = 'app.wellioeducation.com';
-const CANVAS_HOSTS = new Set([DEFAULT_CANVAS_HOST, 'canvas.sbhs.net.au']);
+const CANVAS_HOSTS = new Set([DEFAULT_CANVAS_HOST]);
 
 export const classKey = (_year, title) => String(title ?? '').trim();
 

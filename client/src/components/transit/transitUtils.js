@@ -172,7 +172,7 @@ export const statusToneClass = tone => (
             : 'text-emerald-600 dark:text-emerald-400'
 );
 
-const SAVED_TRIPS_KEY = 'sbhs_transit_saved_v1';
+const SAVED_TRIPS_KEY = 'synchron_transit_saved_v1';
 
 export const loadSavedTrips = () => {
     try {

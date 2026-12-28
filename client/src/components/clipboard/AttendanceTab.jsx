@@ -113,16 +113,6 @@ const AttendanceTab = ({ attendance, preExplained, refreshing, onRefresh }) => {
                     <h2 className="nf-att__title">Sport &amp; Extracurricular Attendance</h2>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-                    <a
-                        href="https://sbhs.co/absport"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="nf-cb-btn"
-                        style={{ textDecoration: 'none' }}
-                    >
-                        <span>Explain absence</span>
-                        <ExternalLink size={13} strokeWidth={1.75} />
-                    </a>
                     <button type="button" className="nf-cb-btn" onClick={onRefresh} disabled={refreshing} data-no-press>
                         <RefreshCw size={14} strokeWidth={1.75} className={refreshing ? 'nf-att__spin' : undefined} />
                         <span>Refresh</span>

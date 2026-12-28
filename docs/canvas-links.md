@@ -6,7 +6,7 @@ other, so most students never have to paste one.
 
 ## Setup
 
-Nothing to configure. The defaults suit SBHS:
+Nothing to configure. The defaults suit the app:
 
 - Tables are created on server start from `server/sql/schema.sql`, like the rest of
   the schema. Existing personal links are migrated in place.
@@ -16,8 +16,8 @@ Optional environment variables on the server:
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `CANVAS_HOST` | `sydneyboyshigh.instructure.com` | The school's Canvas. Only course links on this host (or the aliases below) are shared, and bare course numbers become links here. |
-| `CANVAS_ALIAS_HOSTS` | (none) | Comma-separated hosts that serve the same courses, e.g. `canvas.sbhs.net.au`. Links on them are rewritten to `CANVAS_HOST`. |
+| `CANVAS_HOST` | `canvas.instructure.com` | The school's Canvas. Only course links on this host (or the aliases below) are shared, and bare course numbers become links here. |
+| `CANVAS_ALIAS_HOSTS` | (none) | Comma-separated hosts that serve the same courses, e.g. `canvas.example.com`. Links on them are rewritten to `CANVAS_HOST`. |
 | `WELLIO_HOST` | `app.wellioeducation.com` | Wellio hosts some classes instead of Canvas. `…/schools/<id>` links are shared too and kept as pasted. |
 | `CANVAS_LINK_CONFIRMATIONS` | `2` | Students who must back a link (the one who shared it counts) before the whole class gets it. |
 | `CANVAS_LINK_REJECTIONS` | `3` | Reports that hide a link, once they match or outnumber its backers. |
@@ -58,7 +58,7 @@ classes.
 ## Abuse protections
 
 - **Class membership is checked server-side.** Before accepting a shared link or a
-  vote, the server reads the student's own SBHS timetable using their sign-in token
+  vote, the server reads the student's own timetable using their sign-in token
   (cached for 6 hours). Students can only affect classes they're actually in.
 - **Only Canvas and Wellio course links are shared**, stored as a course number
   or Wellio path and rebuilt as `https://CANVAS_HOST/courses/<n>` or
@@ -80,7 +80,7 @@ dropped automatically. Drop them by hand once you're happy.
 
 ## API
 
-All routes need the student's SBHS bearer token.
+All routes need the student's bearer token.
 
 | Route | |
 | --- | --- |

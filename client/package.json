@@ -1,5 +1,5 @@
 {
-  "name": "sbhs-timetable",
+  "name": "synchron-timetable",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -10,12 +10,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "^13.3.0",
     "date-fns": "^3.3.1",
     "framer-motion": "^11.0.8",
     "lucide-react": "^0.344.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "sbhs-timetable-root": "file:.."
+    "synchron-timetable-root": "file:.."
   },
   "devDependencies": {
     "@types/react": "^18.2.66",

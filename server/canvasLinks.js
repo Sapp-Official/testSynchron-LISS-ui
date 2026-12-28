@@ -1,7 +1,5 @@
 const crypto = require('crypto');
 
-const SBHS_TIMETABLE_URL = 'https://student.sbhs.net.au/api/timetable/timetable.json';
-
 const intEnv = (name, fallback) => {
     const n = Number.parseInt(process.env[name] ?? '', 10);
     return Number.isFinite(n) && n > 0 ? n : fallback;
@@ -11,11 +9,9 @@ const hostList = (value) => String(value || '')
     .map(h => h.trim().toLowerCase())
     .filter(Boolean);
 
-const CANVAS_HOST = hostList(process.env.CANVAS_HOST)[0] || 'sydneyboyshigh.instructure.com';
+const CANVAS_HOST = hostList(process.env.CANVAS_HOST)[0] || 'canvas.instructure.com';
 const CANVAS_HOSTS = new Set([
     CANVAS_HOST,
-    'sydneyboyshigh.instructure.com',
-    'canvas.sbhs.net.au',
     ...hostList(process.env.CANVAS_ALIAS_HOSTS)
 ]);
 const WELLIO_HOST = (hostList(process.env.WELLIO_HOST)[0] || 'app.wellioeducation.com').toLowerCase();
@@ -798,33 +794,9 @@ const registerCanvasLinkRoutes = (app, { db, isDbEnabled, requireStudentAuth, re
     pruneOldLinks();
     setInterval(pruneOldLinks, 24 * 60 * 60 * 1000).unref();
 
-    const studentClasses = async (req) => {
-        if (process.env.BYPASS_AUTH === 'true') return null;
-        const studentId = String(req.user.studentId);
-        const cached = classCache.get(studentId);
-        if (cached && Date.now() - cached.at < CLASS_CACHE_MS) return cached.classes;
-
-        try {
-            const response = await fetch(SBHS_TIMETABLE_URL, {
-                headers: { Authorization: req.headers.authorization },
-                signal: AbortSignal.timeout(8000)
-            });
-            if (!response.ok) {
-                console.error('[canvas-links] SBHS timetable request failed:', { status: response.status, studentId });
-                throw new Error(`SBHS timetable request failed (${response.status})`);
-            }
-            const data = await response.json();
-            const classes = extractClasses(data);
-
-            classCache.delete(studentId);
-            classCache.set(studentId, { at: Date.now(), classes });
-            if (classCache.size > CLASS_CACHE_MAX) classCache.delete(classCache.keys().next().value);
-            return classes;
-        } catch (e) {
-            console.error('[canvas-links] Error fetching student timetable:', { studentId, error: e?.message || e });
-            throw e;
-        }
-    };
+    // Class membership needs a live timetable. There is no school timetable source
+    // until the LISS endpoints are ported in, so class checks stay open.
+    const studentClasses = async () => null;
 
     const studentClass = async (req, classKey) => {
         const classes = await studentClasses(req);

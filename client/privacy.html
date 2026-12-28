@@ -7,14 +7,14 @@
     <script>
       if (window.location.hostname === 'staging.synchron.work') document.title = 'S-Staging';
     </script>
-    <meta name="description" content="What Synchron stores, how your SBHS data stays on your device, and how to delete your account." />
+    <meta name="description" content="What Synchron stores, how your school data stays on your device, and how to delete your account." />
     <link rel="canonical" href="https://synchron.work/privacy" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Synchron" />
     <meta property="og:locale" content="en_AU" />
     <meta property="og:title" content="Privacy | Synchron" />
-    <meta property="og:description" content="What Synchron stores, how your SBHS data stays on your device, and how to delete your account." />
+    <meta property="og:description" content="What Synchron stores, how your school data stays on your device, and how to delete your account." />
     <meta property="og:url" content="https://synchron.work/privacy" />
     <meta property="og:image" content="https://synchron.work/og-image.png" />
     <meta property="og:image:width" content="1200" />
@@ -22,7 +22,7 @@
     <meta property="og:image:alt" content="Synchron privacy policy" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Privacy | Synchron" />
-    <meta name="twitter:description" content="What Synchron stores, how your SBHS data stays on your device, and how to delete your account." />
+    <meta name="twitter:description" content="What Synchron stores, how your school data stays on your device, and how to delete your account." />
     <meta name="twitter:image" content="https://synchron.work/og-image.png" />
     <script type="application/ld+json">
     {
@@ -71,29 +71,27 @@
             </div>
 
             <section class="rounded-2xl border border-zinc-900/[0.07] dark:border-white/[0.07] bg-white/70 dark:bg-white/[0.025] overflow-hidden">
-              <h2 class="px-5 py-4 border-b border-zinc-900/[0.06] dark:border-white/[0.06] text-[13px] font-semibold text-zinc-900 dark:text-white">Data from SBHS</h2>
+              <h2 class="px-5 py-4 border-b border-zinc-900/[0.06] dark:border-white/[0.06] text-[13px] font-semibold text-zinc-900 dark:text-white">School data</h2>
               <div class="divide-y divide-zinc-900/[0.06] dark:divide-white/[0.06] text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Timetable, notices, awards and attendance.</strong> Your browser gets this data directly from student.sbhs.net.au with your SBHS access token. Synchron does not receive or store it on its server.</p>
-                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Where we store it.</strong> This data stays on your device, in localStorage and your browser’s Service Worker cache. Synchron does not send it to its server. The local copy lets the app work offline.</p>
-                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">SBHS data rules.</strong> SBHS developer terms do not allow us to store this data on a central server. All timetable and school data stays in your browser.</p>
+                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Timetable, notices, awards and attendance.</strong> Synchron shows this data from a copy saved on your device and from the Synchron server.</p>
+                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Where we store it.</strong> This data stays on your device, in localStorage and your browser’s Service Worker cache. The local copy lets the app work offline.</p>
                 <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">When we clear it.</strong> Signing out clears localStorage and the Service Worker cache. If another student signs in, we clear the previous student’s data first.</p>
               </div>
             </section>
 
             <section class="rounded-2xl border border-zinc-900/[0.07] dark:border-white/[0.07] bg-white/70 dark:bg-white/[0.025] overflow-hidden">
-              <h2 class="px-5 py-4 border-b border-zinc-900/[0.06] dark:border-white/[0.06] text-[13px] font-semibold text-zinc-900 dark:text-white">Sign-in tokens</h2>
+              <h2 class="px-5 py-4 border-b border-zinc-900/[0.06] dark:border-white/[0.06] text-[13px] font-semibold text-zinc-900 dark:text-white">Sign-in session</h2>
               <div class="divide-y divide-zinc-900/[0.06] dark:divide-white/[0.06] text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Your SBHS access token.</strong> Your browser stores the token in localStorage. When your browser makes a request to Synchron, it sends the token so we can check your identity with SBHS. We discard it after that check and never save it to a database.</p>
-                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">How sign-in works.</strong> After you sign in with SBHS, your browser sends an authorisation code to Synchron. Our server adds a private client secret and exchanges the code with SBHS for tokens. The secret never goes to your browser. The server sends the tokens to your device and does not keep them.</p>
-                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">When we clear them.</strong> Signing out removes the tokens from localStorage. Synchron does not keep a copy.</p>
+                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Your session.</strong> Your browser stores a local session in localStorage so the app can keep you signed in. Synchron does not keep a copy.</p>
+                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">When we clear it.</strong> Signing out removes the session from localStorage.</p>
               </div>
             </section>
 
             <section class="rounded-2xl border border-zinc-900/[0.07] dark:border-white/[0.07] bg-white/70 dark:bg-white/[0.025] overflow-hidden">
               <h2 class="px-5 py-4 border-b border-zinc-900/[0.06] dark:border-white/[0.06] text-[13px] font-semibold text-zinc-900 dark:text-white">Data stored by Synchron</h2>
               <div class="divide-y divide-zinc-900/[0.06] dark:divide-white/[0.06] text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Your account.</strong> When you first sign in, we save your student ID, name, email and year group from your SBHS identity token. We use these details to identify your account, manage your role and sync your preferences between devices.</p>
-                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Preferences.</strong> We save your theme, accent colour, ambient light and other display settings so they follow you between devices. These are your settings, not data from SBHS.</p>
+                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Your account.</strong> When you first sign in, we save your student ID, name, email and year group from your school account. We use these details to identify your account, manage your role and sync your preferences between devices.</p>
+                <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Preferences.</strong> We save your theme, accent colour, ambient light and other display settings so they follow you between devices. These are your settings, not school data.</p>
                 <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Canvas links.</strong> We save the Canvas links you add so they are available on your other devices. They may also be used to suggest links for your class. Only you can view or change your links.</p>
                 <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Feedback.</strong> We save the category, urgency and description you send so the team can review and respond. Archived feedback is deleted after 90 days.</p>
                 <p class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Activity logs.</strong> We log events such as sign-ins, preference changes and Canvas link updates for security. An administrator can remove logs older than 30 days.</p>
@@ -104,7 +102,7 @@
               <h2 class="px-5 py-4 border-b border-zinc-900/[0.06] dark:border-white/[0.06] text-[13px] font-semibold text-zinc-900 dark:text-white">Data at a glance</h2>
               <ul class="divide-y divide-zinc-900/[0.06] dark:divide-white/[0.06] text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">
                 <li class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Timetable, notices, awards and attendance:</strong> stored on your device and cleared when you sign out.</li>
-                <li class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">SBHS tokens:</strong> stored in localStorage and removed when you sign out.</li>
+                <li class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Sign-in session:</strong> stored in localStorage and removed when you sign out.</li>
                 <li class="px-5 py-3.5"><strong class="font-medium text-zinc-800 dark:text-zinc-200">Account, preferences, Canvas links and feedback:</strong> stored by Synchron. You can delete your account in Settings, under Privacy.</li>
               </ul>
             </section>
@@ -120,7 +118,7 @@
             <section class="rounded-2xl border border-zinc-900/[0.07] dark:border-white/[0.07] bg-white/70 dark:bg-white/[0.025] overflow-hidden">
               <h2 class="px-5 py-4 border-b border-zinc-900/[0.06] dark:border-white/[0.06] text-[13px] font-semibold text-zinc-900 dark:text-white">Offline use</h2>
               <p class="px-5 py-3.5 text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-                If you install Synchron on your device, your browser keeps a local copy of your timetable and other SBHS data so the app can work offline. This copy stays on your device and is cleared when you sign out.
+                If you install Synchron on your device, your browser keeps a local copy of your timetable and other school data so the app can work offline. This copy stays on your device and is cleared when you sign out.
               </p>
             </section>
 
@@ -136,7 +134,6 @@
             <nav class="flex items-center gap-4 font-mono text-[11px] uppercase tracking-[0.12em] text-zinc-600 dark:text-zinc-400" aria-label="Footer">
               <a href="/" class="hover:text-zinc-900 dark:hover:text-white transition-colors">Home</a>
               <a href="/privacy" class="hover:text-zinc-900 dark:hover:text-white transition-colors">Privacy</a>
-              <a href="https://student.sbhs.net.au" target="_blank" rel="noopener noreferrer" class="hover:text-zinc-900 dark:hover:text-white transition-colors">SBHS portal</a>
             </nav>
           </div>
         </footer>

@@ -446,10 +446,12 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
     };
 
     const handleClearLocalCache = () => {
-        const adminAuth = sessionStorage.getItem('sbhs_auth_state');
+        // Keep the signed-in admin session, profile and theme; clear only the saved app data.
+        const keep = ['synchron_session_token', 'cached_user', 'theme'];
+        const saved = keep.map(key => [key, localStorage.getItem(key)]).filter(([, value]) => value !== null);
         localStorage.clear();
-        if (adminAuth) sessionStorage.setItem('sbhs_auth_state', adminAuth);
-        alert("Local cache cleared.");
+        saved.forEach(([key, value]) => localStorage.setItem(key, value));
+        alert("Local cache cleared. You are still signed in.");
     };
 
     const handleClearServerCache = async () => {
@@ -796,6 +798,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
     }
 
     const onStaging = window.location.hostname === 'staging.synchron.work';
+    const onMainSite = ['synchron.work', 'www.synchron.work'].includes(window.location.hostname);
     const otherSiteUrl = onStaging ? 'https://synchron.work' : 'https://staging.synchron.work';
     const otherSiteLabel = onStaging ? 'Open Main Site' : 'Open Staging';
 
@@ -817,14 +820,16 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                         <Bus size={15} />
                         <span>Transit</span>
                     </button>
-                    <a
-                        href={otherSiteUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="shrink-0 flex items-center gap-2 h-9 px-3 rounded-lg border border-zinc-900/10 dark:border-white/10 text-[13px] font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06] transition-colors"
-                    >
-                        <span>{otherSiteLabel}</span>
-                    </a>
+                    {(onStaging || onMainSite) && (
+                        <a
+                            href={otherSiteUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="shrink-0 flex items-center gap-2 h-9 px-3 rounded-lg border border-zinc-900/10 dark:border-white/10 text-[13px] font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06] transition-colors"
+                        >
+                            <span>{otherSiteLabel}</span>
+                        </a>
+                    )}
                     <button
                         onClick={loadData}
                         disabled={loading}
@@ -851,7 +856,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
             {apiError && (sessionExpired ? (
                 <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 px-4 py-3 rounded-xl flex flex-wrap items-center gap-3">
                     <AlertCircle size={20} />
-                    <span className="flex-1">Your SBHS sign-in has expired, so the admin data can't load. Sign in again to continue.</span>
+                    <span className="flex-1">Your sign-in has expired, so the admin data can't load. Sign in again to continue.</span>
                     <button
                         onClick={() => performLogin()}
                         className="px-3 py-1.5 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-sm font-medium hover:opacity-90 transition-opacity"
@@ -1325,6 +1330,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
 {
     activeTab === 'users' && (
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-sm overflow-hidden">
+            {!isInsider && (
             <div className="p-6 bg-zinc-50 dark:bg-zinc-950 border-b border-zinc-200 dark:border-zinc-800 flex flex-col md:flex-row justify-between items-center gap-4">
                 <div className="space-y-1">
                     <h4 className="text-sm font-semibold text-zinc-900 dark:text-white">Promote User to Admin</h4>
@@ -1348,6 +1354,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                     </button>
                 </form>
             </div>
+            )}
 
             <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-col md:flex-row justify-between items-center gap-4 bg-zinc-50/50 dark:bg-zinc-900/50">
                 <div className="flex items-center gap-4 w-full md:w-auto justify-between">
@@ -1436,7 +1443,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                                 </td>
                             </tr>
                         ) : filteredUsers.map((user) => (
-                            <tr key={user.id} className={`hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors ${selectedUsers.has(user.id) ? 'bg-zinc-100/50 dark:bg-zinc-900/10' : ''} ${user.blacklisted ? 'opacity-60' : ''}`}>
+                            <tr key={user.id} className={`relative hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors ${selectedUsers.has(user.id) ? 'bg-zinc-100/50 dark:bg-zinc-900/10' : ''} ${userMenuOpen === user.id ? 'z-30' : ''}`}>
                                 {!isInsider && (
                                     <td className="px-6 py-4 text-center">
                                         <input
@@ -1448,7 +1455,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                                     </td>
                                 )}
                                 <td className="px-6 py-4">
-                                    <div>
+                                    <div className={user.blacklisted ? 'opacity-60' : ''}>
                                         <div className={`font-semibold text-zinc-900 dark:text-white ${user.blacklisted ? 'line-through' : ''}`}>{user.name}</div>
                                         {!isInsider && user.email && <div className="text-zinc-500 text-xs">{user.email}</div>}
                                     </div>
@@ -1515,6 +1522,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                 </table>
             </div>
 
+            {!isInsider && (
             <div className="p-4 bg-zinc-50 dark:bg-zinc-950 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
                 <div>
                     <h4 className="text-sm font-medium text-zinc-900 dark:text-white">Maintenance Mode</h4>
@@ -1530,6 +1538,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                     <div className="w-11 h-6 bg-zinc-200 rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-zinc-600 peer-checked:bg-red-600"></div>
                 </label>
             </div>
+            )}
         </div>
     )
 }
@@ -1666,6 +1675,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                             {filteredFeedback.length}
                         </span>
                     </h3>
+                    {!isInsider && (
                     <div className="flex gap-2">
                         {selectedFeedback.size > 0 && (
                             <>
@@ -1682,6 +1692,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                             </>
                         )}
                     </div>
+                    )}
                 </div>
                 <div className="flex flex-col md:flex-row gap-3 w-full md:w-auto">
                     <select
@@ -1712,6 +1723,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                 <table className="w-full text-left text-sm">
                     <thead className="bg-zinc-50 dark:bg-zinc-950 text-zinc-500 font-medium">
                         <tr>
+                            {!isInsider && (
                             <th className="px-6 py-4 w-12 text-center">
                                 <input
                                     type="checkbox"
@@ -1720,16 +1732,17 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                                     onChange={() => toggleSelectAllFeedback(filteredFeedback)}
                                 />
                             </th>
+                            )}
                             <th className="px-6 py-4">Feedback ID</th>
                             <th className="px-6 py-4">Submitting User</th>
-                            <th className="px-6 py-4">Email</th>
+                            {!isInsider && <th className="px-6 py-4">Email</th>}
                             <th className="px-6 py-4">Severity</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                         {loading ? (
                             <tr>
-                                <td colSpan="5" className="px-6 py-8 text-center text-zinc-550">
+                                <td colSpan={isInsider ? 3 : 5} className="px-6 py-8 text-center text-zinc-550">
                                     <div className="flex items-center justify-center gap-2">
                                         <SynchronLoader size={18} decorative />
                                         Loading feedback...
@@ -1738,7 +1751,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                             </tr>
                         ) : filteredFeedback.length === 0 ? (
                             <tr>
-                                <td colSpan="5" className="px-6 py-8 text-center text-zinc-550">
+                                <td colSpan={isInsider ? 3 : 5} className="px-6 py-8 text-center text-zinc-550">
                                     No feedback requests found.
                                 </td>
                             </tr>
@@ -1748,6 +1761,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                                     onClick={() => setViewingFeedback(fb)}
                                     className={`hover:bg-zinc-50 dark:hover:bg-zinc-800/50 cursor-pointer transition-colors ${selectedFeedback.has(fb.id) ? 'bg-zinc-100/50 dark:bg-zinc-900/10' : ''}`}
                                 >
+                                    {!isInsider && (
                                     <td className="px-6 py-4 text-center" onClick={(e) => e.stopPropagation()}>
                                         <input 
                                             type="checkbox" 
@@ -1756,14 +1770,15 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                                             onChange={() => toggleSelectFeedback(fb.id)}
                                         />
                                     </td>
+                                    )}
                                     <td className="px-6 py-4 font-mono text-xs text-zinc-650 dark:text-zinc-400 font-semibold">
                                         {fb.ticketNumber}
                                     </td>
                                     <td className="px-6 py-4">
                                         <div className="font-semibold text-zinc-900 dark:text-white">{fb.name}</div>
-                                        <div className="text-zinc-555 text-xs font-mono">{fb.studentId}</div>
+                                        {!isInsider && <div className="text-zinc-555 text-xs font-mono">{fb.studentId}</div>}
                                     </td>
-                                    <td className="px-6 py-4 text-zinc-600 dark:text-zinc-400">{fb.email}</td>
+                                    {!isInsider && <td className="px-6 py-4 text-zinc-600 dark:text-zinc-400">{fb.email}</td>}
                                     <td className="px-6 py-4">
                                         {(() => {
                                             let sevClass = '';
@@ -2277,8 +2292,8 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                         <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider block">Submitter Details</span>
                         <div className="p-4 border border-zinc-200 dark:border-zinc-800 bg-zinc-50/20 dark:bg-zinc-950/20 rounded-xl space-y-1 text-sm">
                             <div><strong className="text-zinc-700 dark:text-zinc-300">Name:</strong> {viewingFeedback.name}</div>
-                            <div><strong className="text-zinc-700 dark:text-zinc-300">Student ID:</strong> {viewingFeedback.studentId}</div>
-                            <div><strong className="text-zinc-700 dark:text-zinc-300">Email:</strong> {viewingFeedback.email}</div>
+                            {!isInsider && <div><strong className="text-zinc-700 dark:text-zinc-300">Student ID:</strong> {viewingFeedback.studentId}</div>}
+                            {!isInsider && <div><strong className="text-zinc-700 dark:text-zinc-300">Email:</strong> {viewingFeedback.email}</div>}
                         </div>
                     </div>
 
@@ -2290,6 +2305,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                     </div>
                 </div>
                 <div className="p-4 bg-zinc-50 dark:bg-zinc-950 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap gap-2 justify-between">
+                    {!isInsider && (
                     <div className="flex gap-2">
                         {[
                             ['implemented', 'Implemented', 'bg-green-600 hover:bg-green-700'],
@@ -2313,9 +2329,10 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                             Delete Manually
                         </button>
                     </div>
+                    )}
                     <button
                         onClick={() => setViewingFeedback(null)}
-                        className="px-5 py-2 bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-sm font-semibold rounded-lg transition-colors"
+                        className="ml-auto px-5 py-2 bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-sm font-semibold rounded-lg transition-colors"
                     >
                         Close
                     </button>

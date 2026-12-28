@@ -1,21 +1,19 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ArrowRight, AlertOctagon, X } from 'lucide-react';
-import { performLogin, getOauthConfig } from '../services/api';
 import { haptic } from '../utils/haptics';
 import HapticOverlay from './HapticOverlay';
 import { StagingBadge } from './modern/ModernShell';
 import { createRingField } from './landing/ringField';
 import { isCurtainUp } from './loader/curtain';
+import SignInDialog from './SignInDialog';
 import {
   angleToTime, clampTime, DAY_END, DAY_START, describeTime, OPENING_TIME, periodFill, PERIODS, timeToAngle
 } from './landing/sampleDay';
 import './landing/landing.css';
 
-const AuthErrorDialog = ({ authError, onDismiss }) => {
-  const config = getOauthConfig();
+const AuthErrorDialog = ({ authError, onDismiss, onRetry }) => {
   const isNetworkFailure = /failed to fetch|load failed|network|connection|timed out|abort|local network|permission|ERR_LOCAL_NETWORK|ERR_BLOCKED_BY|ERR_FAILED/i.test(authError);
-  const isConfigFailure = /invalid_client|unauthorized_client|redirect.?uri|client secret|missing client id/i.test(authError);
 
   return (
     <motion.div
@@ -60,38 +58,6 @@ const AuthErrorDialog = ({ authError, onDismiss }) => {
               If you previously blocked a browser prompt for local network access, open this site’s controls beside the address bar, find its permissions, and change <span className="font-medium text-zinc-900 dark:text-zinc-100">Local network access</span> to Allow. The setting name may vary by browser. Then reload this page and sign in again.
             </p>
           </div>
-        ) : isConfigFailure ? (
-          <>
-            <ol className="mb-5 space-y-2.5 text-sm text-zinc-600 dark:text-zinc-400 list-decimal pl-5 marker:text-zinc-400 dark:marker:text-zinc-600">
-              <li>
-                <span className="text-zinc-900 dark:text-zinc-100">Redirect URI.</span> The redirect URL in the SBHS developer portal must exactly match{' '}
-                <code className="rounded bg-m-panel px-1.5 py-0.5 font-mono text-xs text-zinc-800 dark:text-zinc-100">{config.redirectUri}</code>.
-              </li>
-              <li>
-                <span className="text-zinc-900 dark:text-zinc-100">Client secret.</span> The developer portal client secret must match the one provided in settings.
-              </li>
-              <li>
-                <span className="text-zinc-900 dark:text-zinc-100">Redeploy the client.</span> Vite reads this config at build time, so after changing environment variables in Railway you must trigger a new frontend deployment.
-              </li>
-            </ol>
-
-            <dl className="rounded-xl border border-m-line bg-m-panel p-3.5 font-mono text-xs space-y-1.5">
-              <div className="flex justify-between gap-4">
-                <dt className="text-zinc-500 dark:text-zinc-400">Client ID</dt>
-                <dd className="text-zinc-700 dark:text-zinc-300 truncate">{config.clientId}</dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-zinc-500 dark:text-zinc-400">Redirect URI</dt>
-                <dd className="text-zinc-700 dark:text-zinc-300 truncate">{config.redirectUri}</dd>
-              </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-zinc-500 dark:text-zinc-400">Client secret</dt>
-                <dd className="text-zinc-700 dark:text-zinc-300">
-                  Kept on the server (<code className="font-mono text-xs">SBHS_CLIENT_SECRET</code>)
-                </dd>
-              </div>
-            </dl>
-          </>
         ) : (
           <p className="mb-5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
             Try signing in again. If it keeps returning here, share this error with the Synchron team.
@@ -108,7 +74,7 @@ const AuthErrorDialog = ({ authError, onDismiss }) => {
           <button
             onClick={() => {
               onDismiss();
-              performLogin();
+              onRetry?.();
             }}
             className="h-9 px-4 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-sm font-medium hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors"
           >
@@ -131,6 +97,7 @@ const RING_PHRASES = [
 ];
 
 const LandingPage = ({ authError, clearAuthError }) => {
+  const [signInOpen, setSignInOpen] = useState(false);
   const [, setLogoClicks] = useState(0);
   const [useOriginalMark, setUseOriginalMark] = useState(false);
   // --lp-t runs 0 to 1 as the page arrives. These are only where it starts, so nothing shows early; the engine keeps
@@ -289,7 +256,8 @@ const LandingPage = ({ authError, clearAuthError }) => {
         <div ref={hostRef} className="lp-field" aria-hidden="true" />
 
         <AnimatePresence>
-          {authError && <AuthErrorDialog authError={authError} onDismiss={clearAuthError} />}
+          {authError && <AuthErrorDialog authError={authError} onDismiss={clearAuthError} onRetry={() => setSignInOpen(true)} />}
+          {signInOpen && <SignInDialog onClose={() => setSignInOpen(false)} />}
         </AnimatePresence>
 
         <header className="lp-header">
@@ -312,15 +280,15 @@ const LandingPage = ({ authError, clearAuthError }) => {
           <div className="order-2 lg:order-1">
             <h1 data-words className="lp-type lp-h1">Synchron.</h1>
             <p className="lp-in lp-lead mt-5 lg:mt-7" style={{ '--at': 0.4 }}>
-              Timetable, notices, calendar, Clipboard and awards in one place, for Sydney Boys High School.
+              Timetable, notices, calendar, Clipboard and awards in one place, for your school.
             </p>
             <div className="lp-in mt-7 lg:mt-9" style={{ '--at': 0.46 }}>
               <div className="relative inline-flex">
-                <button onPointerDown={() => haptic.medium()} onClick={performLogin} className="lp-button rounded-full" {...chargeProps}>
-                  Sign in with SBHS
+                <button onPointerDown={() => haptic.medium()} onClick={() => setSignInOpen(true)} className="lp-button rounded-full" {...chargeProps}>
+                  Sign in
                   <ArrowRight size={18} />
                 </button>
-                <HapticOverlay onChange={performLogin} className="rounded-full" />
+                <HapticOverlay onChange={() => setSignInOpen(true)} className="rounded-full" />
               </div>
             </div>
             <p style={{ '--at': 0.54 }} className="lp-in lp-soft mt-4 max-w-[34rem] text-[13px] leading-relaxed">
@@ -356,7 +324,6 @@ const LandingPage = ({ authError, clearAuthError }) => {
           <span>© Synchron {new Date().getFullYear()}</span>
           <nav className="flex items-center gap-6" aria-label="Footer">
             <a href="/privacy" className="inline-flex min-h-[44px] items-center">Privacy</a>
-            <a href="https://student.sbhs.net.au" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center">SBHS portal</a>
           </nav>
         </footer>
       </div>

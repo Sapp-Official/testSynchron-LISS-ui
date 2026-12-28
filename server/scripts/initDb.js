@@ -1,17 +1,16 @@
 /* eslint-disable no-console */
 const path = require('path');
 const fs = require('fs');
+const dotenv = require('dotenv');
 const { Pool } = require('pg');
 
-const connectionString =
-  process.env.POSTGRES_URL ||
-  process.env.DATABASE_URL ||
-  process.env.POSTGRES_CONNECTION_STRING ||
-  process.env.POSTGRES_PRISMA_URL ||
-  process.env.POSTGRES_URL_NON_POOLING;
+dotenv.config({ path: path.join(__dirname, '..', '.env') });
+dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
+
+const connectionString = require('../db').connectionString({ direct: true });
 
 if (!connectionString) {
-  console.error('Missing POSTGRES_URL (or DATABASE_URL).');
+  console.error('Missing POSTGRES_URL, DATABASE_URL or a LISS-prefixed database URL.');
   process.exit(1);
 }
 

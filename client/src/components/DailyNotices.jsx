@@ -129,17 +129,6 @@ const DailyNotices = ({ notices, user }) => {
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto">
-            <a
-              href="https://sbhs.co/hnpdf"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="shrink-0 flex items-center gap-1.5 h-9 px-3 rounded-lg bg-m-card border border-m-line text-zinc-700 dark:text-zinc-200 text-xs font-medium hover:bg-zinc-900/[0.03] transition-colors"
-              title="View latest High Notes PDF"
-            >
-              <FileText size={14} />
-              <span className="hidden sm:inline">High Notes</span>
-              <ExternalLink size={12} className="opacity-60" />
-            </a>
             <select
               value={filterView}
               onChange={(e) => setFilterView(e.target.value)}

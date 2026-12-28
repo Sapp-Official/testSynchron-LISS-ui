@@ -107,7 +107,7 @@ const applyUiLook = (look) => {
     }
 };
 const clearStagingAuthSession = () => {
-    ['sbhs_access_token', 'sbhs_refresh_token', 'sbhs_token_expiry', 'sbhs_token_scope', 'cached_user']
+    ['synchron_session_token', 'cached_user']
         .forEach(key => localStorage.removeItem(key));
 };
 
@@ -160,7 +160,6 @@ import {
     isScopeOutdated,
     fetchNextSchoolDay,
     peekNextSchoolDay,
-    refreshAccessToken,
     onCachedDataChange
 } from './services/api';
 import { clipboardSessionsKey, loadMonthEvents, calendarPage, termsPage, closureLabel, loadClipboardSessions as loadCachedClipboardSessions, peekClipboardSessions } from './services/pageData';
@@ -574,7 +573,7 @@ function App() {
         let cancelled = false;
         const loadAdminNotices = async () => {
             const [requestsResult, linksResult, feedbackResult] = await Promise.allSettled([
-                fetchDeletionRequests(),
+                user?.role === 'Admin' ? fetchDeletionRequests() : Promise.resolve([]),
                 fetchAdminCanvasLinks(),
                 fetchAdminFeedback()
             ]);
@@ -840,7 +839,7 @@ function App() {
         setTokenScopeOutdated(isScopeOutdated());
 
         const handleStorageChange = (e) => {
-            if (e.key === 'sbhs_token_scope' || e.key === 'sbhs_access_token') {
+            if (e.key === 'synchron_session_token') {
                 setTokenScopeOutdated(isScopeOutdated());
             }
         };
@@ -921,7 +920,7 @@ function App() {
                 }
                 if (oauthError) {
                     const description = params.get('error_description');
-                    setAuthError(`SBHS sign-in was declined${description ? `: ${description}` : ` (${oauthError})`}. Please try again.`);
+                    setAuthError(`Sign-in was declined${description ? `: ${description}` : ` (${oauthError})`}. Please try again.`);
                     setLoading(false);
                     return;
                 }
@@ -1014,7 +1013,11 @@ function App() {
 
             } catch (error) {
                 console.error(error);
-                if (isStagingAccessDenied(error)) {
+                if (error?.status === 401) {
+                    clearStagingAuthSession();
+                    setUser(null);
+                    setReauthRequired(false);
+                } else if (isStagingAccessDenied(error)) {
                     clearStagingAuthSession();
                     setUser(null);
                     setAuthError(authErrorMessage(error));
@@ -1085,28 +1088,6 @@ function App() {
             }
         })();
     }, [sessionFor]);
-
-    useEffect(() => {
-        if (!user || reauthRequired) return;
-
-        const refreshWhenNeeded = () => {
-            if (document.visibilityState === 'hidden' || !navigator.onLine || !isAuthenticated()) return;
-            const expiry = Number(localStorage.getItem('sbhs_token_expiry'));
-            if (!Number.isFinite(expiry) || expiry <= Date.now() + 15 * 60 * 1000) {
-                refreshAccessToken({ forced: true }).catch(err => {
-                    console.warn('Could not refresh the session in the background', err);
-                });
-            }
-        };
-
-        refreshWhenNeeded();
-        document.addEventListener('visibilitychange', refreshWhenNeeded);
-        window.addEventListener('online', refreshWhenNeeded);
-        return () => {
-            document.removeEventListener('visibilitychange', refreshWhenNeeded);
-            window.removeEventListener('online', refreshWhenNeeded);
-        };
-    }, [user, reauthRequired]);
 
     useEffect(() => {
         if (!sessionFor) return;
@@ -1450,7 +1431,7 @@ function App() {
                 {tokenScopeOutdated && (
                     <div className="mx-4 md:mx-8 mt-6 -mb-2 px-4 py-3 shrink-0 rounded-xl flex flex-wrap items-center gap-3 text-sm font-medium bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
                         <AlertCircle size={18} className="shrink-0" />
-                        <span className="flex-1">Your SBHS sign-in needs to be updated to access new features. Sign in again to continue.</span>
+                        <span className="flex-1">Your sign-in needs to be updated to access new features. Sign in again to continue.</span>
                         <button
                             onClick={() => performLogin()}
                             className="px-3 py-1.5 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-sm font-medium hover:opacity-90 transition-opacity"

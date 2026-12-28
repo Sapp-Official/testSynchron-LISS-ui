@@ -229,3 +229,110 @@ ALTER TABLE system_state DROP COLUMN IF EXISTS ai_provider;
 ALTER TABLE system_state DROP COLUMN IF EXISTS ai_model;
 ALTER TABLE system_state DROP COLUMN IF EXISTS ai_disabled;
 ALTER TABLE system_state DROP COLUMN IF EXISTS ai_features;
+
+-- LISS data. Student ids and emails are keyed HMACs only, never kept as sent.
+CREATE TABLE IF NOT EXISTS liss_teachers (
+  teacher_id TEXT PRIMARY KEY,
+  code TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS liss_student_identities (
+  student_id_hash TEXT PRIMARY KEY,
+  email_hash TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS liss_student_identity_email_idx ON liss_student_identities (email_hash);
+
+CREATE TABLE IF NOT EXISTS liss_class_memberships (
+  student_id_hash TEXT NOT NULL,
+  class_code TEXT NOT NULL,
+  PRIMARY KEY (student_id_hash, class_code)
+);
+CREATE INDEX IF NOT EXISTS liss_class_membership_class_idx ON liss_class_memberships (class_code);
+
+CREATE TABLE IF NOT EXISTS liss_classes (
+  class_code TEXT PRIMARY KEY,
+  class_name TEXT NOT NULL DEFAULT '',
+  subject_code TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS liss_timetable_lessons (
+  class_code TEXT NOT NULL,
+  day INTEGER NOT NULL,
+  period TEXT NOT NULL,
+  start_time TEXT,
+  end_time TEXT,
+  room TEXT,
+  teacher_id TEXT,
+  PRIMARY KEY (class_code, day, period)
+);
+CREATE INDEX IF NOT EXISTS liss_timetable_lesson_class_idx ON liss_timetable_lessons (class_code);
+
+CREATE TABLE IF NOT EXISTS liss_daily_variations (
+  date TEXT NOT NULL,
+  period TEXT NOT NULL,
+  class_code TEXT NOT NULL,
+  room TEXT,
+  teacher_id TEXT,
+  replacing TEXT,
+  PRIMARY KEY (date, period, class_code)
+);
+
+CREATE TABLE IF NOT EXISTS liss_bell_times (
+  id TEXT PRIMARY KEY,
+  data JSONB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS liss_calendar (
+  id TEXT PRIMARY KEY,
+  data JSONB NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS app_users_email_lower_idx ON app_users (LOWER(email));
+
+CREATE TABLE IF NOT EXISTS auth_otp_codes (
+  id BIGSERIAL PRIMARY KEY,
+  email_hash TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  consumed_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS auth_otp_codes_email_idx ON auth_otp_codes (email_hash, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS auth_sessions_user_idx ON auth_sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS auth_passkeys (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+  name TEXT NULL,
+  credential_id TEXT NOT NULL UNIQUE,
+  public_key TEXT NOT NULL,
+  counter INTEGER NOT NULL DEFAULT 0,
+  device_type TEXT NOT NULL DEFAULT 'singleDevice',
+  backed_up BOOLEAN NOT NULL DEFAULT FALSE,
+  transports TEXT NULL,
+  aaguid TEXT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_used_at TIMESTAMPTZ NULL
+);
+CREATE INDEX IF NOT EXISTS auth_passkeys_user_idx ON auth_passkeys (user_id);
+
+CREATE TABLE IF NOT EXISTS auth_passkey_challenges (
+  id TEXT PRIMARY KEY,
+  challenge TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  user_id TEXT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS auth_passkey_challenges_expires_idx ON auth_passkey_challenges (expires_at);
+

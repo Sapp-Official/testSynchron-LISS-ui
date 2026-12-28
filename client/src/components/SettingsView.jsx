@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ChevronRight, LogOut, Sun, Moon, BookOpen, MessageSquare, FileCode, Share2, PlusCircle, Shield, Download, Palette } from 'lucide-react';
+import { ChevronRight, LogOut, Sun, Moon, BookOpen, MessageSquare, FileCode, Share2, PlusCircle, Shield, Download, Palette, KeyRound, Trash2 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useCanvasLinks } from '../context/CanvasLinksContext';
 import { classKey } from '../utils/canvasLinks';
@@ -9,6 +9,7 @@ import { isValidBackgroundUrl, normalizeBackgroundUrl, normalizeBackgroundWash }
 import { haptic, isHapticsEnabled, setHapticsEnabled } from '../utils/haptics';
 import HapticOverlay from './HapticOverlay';
 import { checkEverythingNow } from '../utils/pageCache';
+import { fetchPasskeys, passkeyBrowserMessage, registerPasskey, removePasskey } from '../services/api';
 
 const ACCENTS = [
     { id: 'navy', name: 'Navy Blue', swatch: '#233B79' },
@@ -148,6 +149,8 @@ const CheckNow = () => {
     );
 };
 
+const passkeyMessage = (error) => passkeyBrowserMessage(error) || error?.message || 'Could not update passkeys. Try again.';
+
 const initialsOf = (user) => `${user?.givenName?.[0] || ''}${user?.surname?.[0] || ''}`.toUpperCase() || 'S';
 const SettingsView = ({
     user, theme, setTheme, colorTheme, setColorTheme, customAccent, setCustomAccent,
@@ -163,6 +166,54 @@ const SettingsView = ({
         if (next) haptic.light();
     };
     const [backgroundError, setBackgroundError] = useState(false);
+    const passkeySupported = useMemo(() => typeof window !== 'undefined' && Boolean(window.PublicKeyCredential) && Boolean(navigator.credentials), []);
+    const [passkeys, setPasskeys] = useState([]);
+    const [passkeyAdding, setPasskeyAdding] = useState(false);
+    const [removingPasskeyId, setRemovingPasskeyId] = useState(null);
+    const [passkeyError, setPasskeyError] = useState('');
+    const [passkeyNote, setPasskeyNote] = useState('');
+    useEffect(() => {
+        if (!passkeySupported) return;
+        let cancelled = false;
+        fetchPasskeys()
+            .then((list) => { if (!cancelled) setPasskeys(list); })
+            .catch((error) => { if (!cancelled) setPasskeyError(passkeyMessage(error)); });
+        return () => { cancelled = true; };
+    }, [passkeySupported]);
+    const addPasskey = async () => {
+        if (passkeyAdding) return;
+        setPasskeyAdding(true);
+        setPasskeyError('');
+        setPasskeyNote('');
+        try {
+            await registerPasskey('Passkey');
+            const list = await fetchPasskeys().catch(() => null);
+            if (list) setPasskeys(list);
+            setPasskeyNote('Passkey added.');
+            haptic.light();
+        } catch (error) {
+            setPasskeyError(passkeyMessage(error));
+        } finally {
+            setPasskeyAdding(false);
+        }
+    };
+    const deletePasskey = async (passkey) => {
+        if (removingPasskeyId) return;
+        if (!window.confirm('Remove this passkey? You will need your email code to sign in on that device.')) return;
+        setRemovingPasskeyId(passkey.id);
+        setPasskeyError('');
+        setPasskeyNote('');
+        try {
+            await removePasskey(passkey.id);
+            setPasskeys(prev => prev.filter(item => item.id !== passkey.id));
+            setPasskeyNote('Passkey removed.');
+            haptic.light();
+        } catch (error) {
+            setPasskeyError(passkeyMessage(error));
+        } finally {
+            setRemovingPasskeyId(null);
+        }
+    };
     const backgroundDim = background?.dim !== false;
     const backgroundWash = normalizeBackgroundWash(background?.wash) ?? 100;
     useEffect(() => {
@@ -229,6 +280,48 @@ const SettingsView = ({
                     <HapticOverlay />
                 </button>
             </div>
+
+            <Section label="Passkeys">
+                <Row
+                    title="Sign in without an email code"
+                    description="Use Windows Hello, Face ID or Touch ID on this account."
+                >
+                    <button
+                        type="button"
+                        onClick={addPasskey}
+                        disabled={!passkeySupported || passkeyAdding}
+                        className="h-9 shrink-0 whitespace-nowrap rounded-lg border border-zinc-900/10 px-3 text-[13px] font-medium text-zinc-600 transition-colors hover:text-zinc-900 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:text-white"
+                    >
+                        <KeyRound size={14} className="mr-1.5 inline" />
+                        {passkeyAdding ? 'Waiting for passkey' : 'Add passkey'}
+                    </button>
+                </Row>
+                {passkeys.map(passkey => (
+                    <Row
+                        key={passkey.id}
+                        title={passkey.name || 'Passkey'}
+                        description={passkey.createdAt ? `Added ${new Date(passkey.createdAt).toLocaleDateString('en-AU', { dateStyle: 'medium' })}` : 'Saved on this account'}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => deletePasskey(passkey)}
+                            disabled={removingPasskeyId === passkey.id}
+                            className="h-9 shrink-0 whitespace-nowrap rounded-lg border border-zinc-900/10 px-3 text-[13px] font-medium text-zinc-600 transition-colors hover:border-red-500/30 hover:text-red-600 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:text-red-400"
+                        >
+                            <Trash2 size={14} className="mr-1.5 inline" />
+                            {removingPasskeyId === passkey.id ? 'Removing' : 'Remove'}
+                        </button>
+                    </Row>
+                ))}
+                {(!passkeySupported || passkeyError || passkeyNote) && (
+                    <div
+                        role={passkeyError ? 'alert' : 'status'}
+                        className={`px-4 py-3.5 text-[13px] sm:px-5 ${passkeyError ? 'text-rose-600 dark:text-rose-400' : 'text-zinc-500 dark:text-zinc-400'}`}
+                    >
+                        {!passkeySupported ? 'This browser does not support passkeys.' : passkeyError || passkeyNote}
+                    </div>
+                )}
+            </Section>
 
             {!isInstalled && (
                 <Section label="Install App">

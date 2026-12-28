@@ -27,7 +27,7 @@ export const openPipWindow = async ({ onClose } = {}) => {
         const top = Math.max(0, (window.screen?.availHeight || 720) - height - 20);
         pipWin = window.open(
             '',
-            'sbhs-pip-timer',
+            'synchron-pip-timer',
             `popup=yes,width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no,resizable=yes`
         );
     }

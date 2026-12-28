@@ -6,13 +6,22 @@ let pool;
 let schemaEnsured = false;
 let schemaEnsurePromise;
 
-function getConnectionString() {
+/** Direct (unpooled) URL first for schema setup; Neon can prefix injected variables with LISS_. */
+function getConnectionString({ direct = false } = {}) {
+  const unpooled = process.env.DATABASE_URL_UNPOOLED
+    || process.env.LISS_DATABASE_URL_UNPOOLED
+    || process.env.LISS_POSTGRES_URL_NON_POOLING;
+  if (direct && unpooled) return unpooled;
   return (
     process.env.POSTGRES_URL ||
     process.env.DATABASE_URL ||
     process.env.POSTGRES_CONNECTION_STRING ||
     process.env.POSTGRES_PRISMA_URL ||
-    process.env.POSTGRES_URL_NON_POOLING
+    process.env.POSTGRES_URL_NON_POOLING ||
+    process.env.LISS_DATABASE_URL ||
+    process.env.LISS_POSTGRES_PRISMA_URL ||
+    process.env.LISS_POSTGRES_URL ||
+    unpooled
   );
 }
 
@@ -76,7 +85,7 @@ async function ensureSchema() {
 async function query(text, params) {
   const activePool = getPool();
   if (!activePool) {
-    throw new Error('Postgres is not configured (missing POSTGRES_URL/DATABASE_URL)');
+    throw new Error('Postgres is not configured (missing POSTGRES_URL/DATABASE_URL/LISS_DATABASE_URL)');
   }
   await ensureSchema();
   return activePool.query(text, params);
@@ -85,7 +94,7 @@ async function query(text, params) {
 async function withTransaction(fn) {
   const activePool = getPool();
   if (!activePool) {
-    throw new Error('Postgres is not configured (missing POSTGRES_URL/DATABASE_URL)');
+    throw new Error('Postgres is not configured (missing POSTGRES_URL/DATABASE_URL/LISS_DATABASE_URL)');
   }
   await ensureSchema();
   const client = await activePool.connect();
@@ -114,6 +123,7 @@ function hasDb() {
 }
 
 module.exports = {
+  connectionString: getConnectionString,
   hasDb,
   ensureSchema,
   query,

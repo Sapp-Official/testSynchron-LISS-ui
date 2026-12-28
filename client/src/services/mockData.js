@@ -58,7 +58,8 @@ export const mockDailyNews = {
 export const mockUserInfo = {
   "givenName": "John",
   "surname": "Citizen",
-  "studentId": "430000000",
+  "studentId": "449130511",
+  "email": "john.citizen@student.synchron.local",
   "yearGroup": "12",
   "rollClass": "12Mt"
 };

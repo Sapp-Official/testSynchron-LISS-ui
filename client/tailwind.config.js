@@ -37,14 +37,7 @@ export default {
           line: 'rgb(var(--m-line) / var(--m-line-a))',
         },
         accent: 'hsl(var(--color-accent) / <alpha-value>)',
-        'accent-contrast': 'hsl(var(--color-accent-contrast) / <alpha-value>)',
-        sbhs: {
-          dark: '#1e1e1e',
-          panel: '#2d2d2d',
-          accent: '#4ade80',
-          text: '#e5e7eb',
-          subtext: '#9ca3af'
-        }
+        'accent-contrast': 'hsl(var(--color-accent-contrast) / <alpha-value>)'
       }
     },
   },

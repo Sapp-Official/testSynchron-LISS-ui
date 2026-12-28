@@ -25,7 +25,6 @@ const PublicPrivacyPage = () => (
                     <nav aria-label="Footer">
                         <a href="/">Home</a>
                         <a href="/privacy">Privacy</a>
-                        <a href="https://student.sbhs.net.au" target="_blank" rel="noopener noreferrer">SBHS portal</a>
                     </nav>
             </footer>
     </div>

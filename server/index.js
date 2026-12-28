@@ -1,4 +1,5 @@
 const express = require('express');
+const path = require('path');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const crypto = require('crypto');
@@ -8,9 +9,15 @@ const compression = require('compression');
 
 const db = require('./db');
 const { registerCanvasLinkRoutes } = require('./canvasLinks');
-const { guardBypassAuth, securityHeaders, corsOptionsDelegate, makeLimiter, rateLimit, createTokenVerifier } = require('./security');
+const { guardBypassAuth, securityHeaders, corsOptionsDelegate, makeLimiter, rateLimit } = require('./security');
+const { registerLissRoutes, readLissPortal, parseError } = require('./liss/routes');
+const { adminEmails, appUrl } = require('./env');
+const { createAuth } = require('./auth');
+const { forgetPasskeysForUser } = require('./passkeys');
 
-dotenv.config();
+// Read the server's own .env first (where the example lives), then the repo root.
+dotenv.config({ path: path.join(__dirname, '.env') });
+dotenv.config({ path: path.join(__dirname, '..', '.env') });
 guardBypassAuth();
 
 const app = express();
@@ -22,14 +29,18 @@ app.disable('x-powered-by');
 const allowedOrigins = [
     'https://www.synchron.work',
     'https://synchron.work',
+    'https://staging.synchron.work',
+    appUrl(),
     'http://localhost:5173',
     'http://localhost:3000',
     ...String(process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean)
-];
+].filter(Boolean);
 
 app.use(securityHeaders);
 app.use(compression());
 app.use(cors(corsOptionsDelegate(allowedOrigins)));
+// LISS snapshots cover a whole school, so they get a larger body limit than the rest of the API.
+app.use('/api/liss', express.json({ limit: '25mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 let users = [];
@@ -69,7 +80,7 @@ const sampleStats = () => {
     statsHistory.push({
         time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
         memory: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
-        sessions: tokenVerifier.activeCount()
+        sessions: 0
     });
     if (statsHistory.length > MAX_HISTORY) statsHistory.shift();
 };
@@ -77,7 +88,7 @@ setInterval(sampleStats, 60000).unref();
 
 const isDbEnabled = db.hasDb();
 if (!isDbEnabled) {
-    console.warn('[admin-db] POSTGRES_URL/DATABASE_URL not set; using in-memory admin storage');
+    console.warn('[admin-db] No Postgres URL set; using in-memory admin storage');
 } else {
     (async () => {
         try {
@@ -430,25 +441,40 @@ async function listUsers() {
     }));
 }
 
+async function findUserByEmail(email) {
+    const normalized = String(email || '').trim().toLowerCase();
+    if (!normalized) return null;
+    if (!isDbEnabled) {
+        return users.find(u => String(u.email || '').trim().toLowerCase() === normalized) || null;
+    }
+    const result = await db.query(
+        'SELECT id, name, email, role, year, status FROM app_users WHERE LOWER(email) = $1 ORDER BY joined ASC LIMIT 1',
+        [normalized]
+    );
+    return result.rows[0] || null;
+}
+
 async function upsertUser(newUser) {
+    const admin = isAdminAccount(newUser.id, newUser.email);
     if (!isDbEnabled) {
         const userId = String(newUser.id);
         const safeUser = { ...newUser, id: userId };
         const existingIndex = users.findIndex(u => String(u.id) === userId);
         if (existingIndex >= 0) {
             const existing = users[existingIndex];
+            const email = safeUser.email || existing.email;
             users[existingIndex] = {
                 ...existing,
                 name: safeUser.name || existing.name,
-                email: safeUser.email || existing.email,
+                email,
                 year: safeUser.year || existing.year,
+                role: isAdminAccount(userId, email) ? 'Admin' : existing.role,
                 lastSeen: new Date()
             };
             return users[existingIndex];
         }
 
-        const adminIds = getAdminIds();
-        const initialRole = adminIds.includes(userId) ? 'Admin' : 'Student';
+        const initialRole = admin ? 'Admin' : 'Student';
 
         const created = {
             id: userId,
@@ -471,8 +497,7 @@ async function upsertUser(newUser) {
     }
 
     const userId = String(newUser.id);
-    const adminIds = getAdminIds();
-    const initialRole = adminIds.includes(userId) ? 'Admin' : 'Student';
+    const initialRole = admin ? 'Admin' : 'Student';
 
     const result = await db.query(
         `INSERT INTO app_users (id, email, name, role, year, last_seen)
@@ -481,9 +506,10 @@ async function upsertUser(newUser) {
            email = COALESCE(EXCLUDED.email, app_users.email),
            name = COALESCE(EXCLUDED.name, app_users.name),
            year = COALESCE(EXCLUDED.year, app_users.year),
+           role = CASE WHEN $6 THEN 'Admin' ELSE app_users.role END,
            last_seen = NOW()
          RETURNING id, name, email, role, year, status, joined, last_seen, stripe_customer_id, stripe_subscription_id, subscription_status, show_supporter, blacklisted`,
-        [userId, newUser.email, newUser.name || null, initialRole, newUser.year || null]
+        [userId, newUser.email, newUser.name || null, initialRole, newUser.year || null, admin]
     );
 
     const row = result.rows[0];
@@ -496,7 +522,6 @@ async function upsertUser(newUser) {
         status: row.status,
         joined: toIso(row.joined),
         lastSeen: toIso(row.last_seen),
-        timetable: row.timetable ?? null,
         stripeCustomerId: row.stripe_customer_id ?? null,
         stripeSubscriptionId: row.stripe_subscription_id ?? null,
         subscriptionStatus: row.subscription_status ?? null,
@@ -550,7 +575,7 @@ async function updateUserById(id, updates) {
     values.push(String(id));
     const result = await db.query(
         `UPDATE app_users SET ${sets.join(', ')} WHERE id = $${paramIndex}
-         RETURNING id, name, email, role, year, status, joined, last_seen, timetable, stripe_customer_id, stripe_subscription_id, subscription_status, show_supporter, blacklisted`,
+         RETURNING id, name, email, role, year, status, joined, last_seen, stripe_customer_id, stripe_subscription_id, subscription_status, show_supporter, blacklisted`,
         values
     );
 
@@ -565,7 +590,6 @@ async function updateUserById(id, updates) {
         status: row.status,
         joined: toIso(row.joined),
         lastSeen: toIso(row.last_seen),
-        timetable: row.timetable ?? null,
         stripeCustomerId: row.stripe_customer_id ?? null,
         stripeSubscriptionId: row.stripe_subscription_id ?? null,
         subscriptionStatus: row.subscription_status ?? null,
@@ -575,19 +599,23 @@ async function updateUserById(id, updates) {
 }
 
 async function deleteUserById(id) {
+    const userId = String(id);
     if (!isDbEnabled) {
+        await forgetPasskeysForUser(userId);
         const initialLength = users.length;
-        users = users.filter(user => String(user.id) !== String(id));
+        users = users.filter(user => String(user.id) !== userId);
         return users.length !== initialLength;
     }
 
-    const result = await db.query('DELETE FROM app_users WHERE id = $1 RETURNING id', [String(id)]);
+    await forgetPasskeysForUser(userId);
+    const result = await db.query('DELETE FROM app_users WHERE id = $1 RETURNING id', [userId]);
     return result.rows.length > 0;
 }
 
 async function deleteStudentData(studentId) {
     const id = String(studentId);
     await anonymizeCanvasContributions.anonymizeContributor(id);
+    await forgetPasskeysForUser(id);
     if (!isDbEnabled) {
         users = users.filter(u => String(u.id) !== id);
         notes = notes.filter(n => String(n.studentId) !== id);
@@ -672,6 +700,9 @@ const getAdminIds = () => {
     return ["449130511", "449596935"];
 };
 
+const isAdminAccount = (id, email) => getAdminIds().includes(String(id))
+    || Boolean(email && adminEmails().has(String(email).trim().toLowerCase()));
+
 // Remove last year's graduates once per server instance per Sydney calendar year.
 let graduateCleanupYear;
 let graduateCleanupPromise;
@@ -696,58 +727,8 @@ app.use(async (req, res, next) => {
     next();
 });
 
-const STAGING_ACCESS_RESTRICTED_MESSAGE = 'Access restricted to authorized staging testers.';
-const getAllowedStagingUsers = () => String(process.env.ALLOWED_STAGING_USERS || '')
-    .split(',')
-    .map(userId => userId.trim().toLowerCase())
-    .filter(Boolean);
-const isAllowedStagingUser = (userData) => {
-    const allowedUsers = getAllowedStagingUsers();
-    if (allowedUsers.length === 0) return true;
-    const studentId = String(userData?.studentId || '').trim().toLowerCase();
-    return Boolean(studentId) && allowedUsers.includes(studentId);
-};
-const rejectRestrictedStagingUser = (res) => res.status(403).json({ error: STAGING_ACCESS_RESTRICTED_MESSAGE });
-
-const fetchSbhsUserInfo = async (token) => {
-    try {
-        const response = await fetch('https://student.sbhs.net.au/api/details/userinfo.json', {
-            headers: { 'Authorization': `Bearer ${token}` },
-            signal: AbortSignal.timeout(8000)
-        });
-        if (!response.ok) return null;
-        const user = await response.json();
-        return user || null;
-    } catch (e) {
-        console.error('[auth] SBHS Token validation failed:', e?.message || e);
-        return null;
-    }
-};
-
-const tokenVerifier = createTokenVerifier({
-    fetchUserInfo: fetchSbhsUserInfo
-});
-
-const verifySbhsToken = async (req) => {
-    const authHeader = req.headers['authorization'];
-    if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
-    return tokenVerifier.verify(authHeader.slice('Bearer '.length).trim());
-};
-
-const requireStudentAuth = async (req, res, next) => {
-    if (process.env.BYPASS_AUTH === 'true') {
-        req.user = { studentId: '449130511', givenName: 'Local', surname: 'Admin', email: 'admin@sbhs.nsw.edu.au', yearGroup: '12' };
-        if (!isAllowedStagingUser(req.user)) return rejectRestrictedStagingUser(res);
-        return next();
-    }
-    const userData = await verifySbhsToken(req);
-    if (!userData) {
-        return res.status(401).json({ error: 'Unauthorized: Invalid or missing SBHS token' });
-    }
-    if (!isAllowedStagingUser(userData)) return rejectRestrictedStagingUser(res);
-    req.user = userData;
-    next();
-};
+// Development bypass only (BYPASS_AUTH=true, ignored in production). Used when no session token is present.
+const LOCAL_USER = { studentId: '449130511', givenName: 'John', surname: 'Citizen', email: 'john.citizen@student.synchron.local', yearGroup: '12' };
 
 async function getUserById(id) {
     if (!isDbEnabled) {
@@ -786,25 +767,28 @@ async function getUserById(id) {
     };
 }
 
+const auth = createAuth({ upsertUser, findUserByEmail, getUserById, localUser: LOCAL_USER });
+const { requireStudentAuth, authenticateRequest, registerAuthRoutes } = auth;
+registerAuthRoutes(app);
+
 const createRoleAuth = (allowedRoles) => async (req, res, next) => {
-    if (process.env.BYPASS_AUTH === 'true') {
-        req.user = { studentId: '449130511', givenName: 'Local', surname: 'Admin', email: 'admin@sbhs.nsw.edu.au', yearGroup: '12' };
-        req.userRole = 'Admin';
-        if (!isAllowedStagingUser(req.user)) return rejectRestrictedStagingUser(res);
-        return next();
+    let authenticated;
+    try {
+        authenticated = await authenticateRequest(req);
+    } catch (e) {
+        console.error('[auth] Authentication check failed:', e?.code || e?.name || 'error');
+        return res.status(500).json({ error: 'Authentication failed' });
     }
-    const userData = await verifySbhsToken(req);
-    if (!userData) {
-        return res.status(401).json({ error: 'Unauthorized: Invalid or missing SBHS token' });
-    }
-    if (!isAllowedStagingUser(userData)) return rejectRestrictedStagingUser(res);
+    if (!authenticated) return res.status(401).json({ error: 'Unauthorized' });
+    const userData = authenticated.user;
+    req.user = userData;
+    req.sessionToken = authenticated.token;
     const studentId = String(userData.studentId);
 
     try {
         const dbUser = await getUserById(studentId);
         if (dbUser) {
             if (allowedRoles.includes(dbUser.role)) {
-                req.user = userData;
                 req.userRole = dbUser.role;
                 return next();
             } else {
@@ -815,9 +799,7 @@ const createRoleAuth = (allowedRoles) => async (req, res, next) => {
         console.error('[auth] Database admin check failed:', e?.message || e);
     }
 
-    const adminIds = getAdminIds();
-    if (adminIds.includes(studentId)) {
-        req.user = userData;
+    if (isAdminAccount(studentId, userData.email)) {
         req.userRole = 'Admin';
         return next();
     }
@@ -830,15 +812,10 @@ const requireAdminOrInsiderAuth = createRoleAuth(['Admin', 'Insider']);
 
 const requireAuth = requireAdminAuth;
 
-app.get('/api/auth/session', requireStudentAuth, (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(204).end();
-});
-
 const isAdminUser = async (studentId) => {
     try {
         const dbUser = await getUserById(studentId);
-        if (dbUser) return dbUser.role === 'Admin';
+        if (dbUser) return dbUser.role === 'Admin' || isAdminAccount(dbUser.id, dbUser.email);
     } catch (e) {
         console.error('[auth] Admin role check failed:', e?.message || e);
     }
@@ -847,7 +824,9 @@ const isAdminUser = async (studentId) => {
 
 app.post('/api/register', requireStudentAuth, async (req, res) => {
     try {
-        const { id, email, name, year } = req.body || {};
+        const { id, email: bodyEmail, name, year } = req.body || {};
+        // The verified session email is the only address this account may use.
+        const email = String(req.user.email || '').trim();
 
         if (!id || !email) {
             return res.status(400).json({ error: 'Missing user ID or email' });
@@ -857,11 +836,14 @@ app.post('/api/register', requireStudentAuth, async (req, res) => {
         if (userId !== String(req.user.studentId)) {
             return res.status(403).json({ error: 'Forbidden: Cannot register details for another student' });
         }
+        if (bodyEmail && String(bodyEmail).trim().toLowerCase() !== email.toLowerCase()) {
+            return res.status(400).json({ error: 'Email does not match the signed-in account' });
+        }
 
         const safeUser = {
             id: userId,
-            email: String(email),
-            name: name ? String(name) : null,
+            email,
+            name: name ? String(name).trim().slice(0, 40) : null,
             year: year ? String(year) : null
         };
 
@@ -1577,7 +1559,7 @@ app.post('/api/users/promote', requireAuth, async (req, res) => {
         }
 
         const id = String(studentId).trim();
-        const defaultEmail = `${id}@student.sbhs.nsw.edu.au`;
+        const defaultEmail = `${id}@student.synchron.local`;
         const defaultName = `Admin (${id})`;
 
         let promotedUser;
@@ -1594,8 +1576,7 @@ app.post('/api/users/promote', requireAuth, async (req, res) => {
                     role: 'Admin',
                     status: 'Active',
                     joined: new Date(),
-                    lastSeen: new Date(),
-                    timetable: null
+                    lastSeen: new Date()
                 };
                 users.push(promotedUser);
             }
@@ -1606,7 +1587,7 @@ app.post('/api/users/promote', requireAuth, async (req, res) => {
                  ON CONFLICT (id) DO UPDATE SET
                    role = 'Admin',
                    last_seen = NOW()
-                 RETURNING id, name, email, role, year, status, joined, last_seen, timetable`,
+                 RETURNING id, name, email, role, year, status, joined, last_seen`,
                 [id, defaultEmail, defaultName]
             );
             promotedUser = result.rows[0];
@@ -1718,28 +1699,6 @@ app.get('/api/stats', requireAdminOrInsiderAuth, async (req, res) => {
                 growthByDate[dateStr] = (growthByDate[dateStr] || 0) + 1;
             }
 
-            if (u.timetable) {
-                const innerTimetable = u.timetable.timetable?.timetable || u.timetable.timetable || u.timetable;
-                const countPeriod = (key, p) => {
-                    const isBreak = ["R", "L", "RC"].includes(key);
-                    if (!isBreak && p && p.title) {
-                        const title = String(p.title).trim();
-                        if (title && title.length > 1) {
-                            classCounts[title] = (classCounts[title] || 0) + 1;
-                        }
-                    }
-                };
-
-                if (innerTimetable?.periods) {
-                    Object.entries(innerTimetable.periods).forEach(([key, p]) => countPeriod(key, p));
-                } else if (innerTimetable?.days) {
-                    Object.values(innerTimetable.days).forEach(day => {
-                        if (day && day.periods) {
-                            Object.entries(day.periods).forEach(([key, p]) => countPeriod(key, p));
-                        }
-                    });
-                }
-            }
         });
 
         const sydneyDateKey = (date) => new Intl.DateTimeFormat('en-CA', {
@@ -1765,6 +1724,14 @@ app.get('/api/stats', requireAdminOrInsiderAuth, async (req, res) => {
             .sort((a, b) => b.count - a.count)
             .slice(0, 8);
 
+        const adminKeys = new Set(getAdminIds().map((id) => `id:${id}`));
+        allUsers.filter((user) => user.role === 'Admin').forEach((user) => adminKeys.add(`id:${user.id}`));
+        adminEmails().forEach((email) => {
+            const account = allUsers.find((user) => String(user.email || '').trim().toLowerCase() === email);
+            adminKeys.add(account ? `id:${account.id}` : `email:${email}`);
+        });
+        const adminCount = adminKeys.size;
+
         res.json({
             totalUsers: allUsers.length,
             accountsDeletedPastMonth,
@@ -1773,7 +1740,7 @@ app.get('/api/stats', requireAdminOrInsiderAuth, async (req, res) => {
             memoryUsage: process.memoryUsage().heapUsed,
             festiveAmbient: Boolean(state.festiveAmbient),
             hiddenPages: state.hiddenPages || [],
-            activeSessions: tokenVerifier.activeCount(),
+            activeSessions: allUsers.filter((user) => user.lastSeen && Date.now() - new Date(user.lastSeen).getTime() < 5 * 60 * 1000).length,
             history: statsHistory,
 
             yearDistribution: yearBreakdown,
@@ -1783,12 +1750,12 @@ app.get('/api/stats', requireAdminOrInsiderAuth, async (req, res) => {
             growthData,
             popularClasses,
 
-            databaseConfigured: !!process.env.DATABASE_URL,
+            databaseConfigured: db.hasDb(),
             databaseStatus: dbHealth,
             nodeVersion: process.version,
             platform: process.platform,
             bypassAuthEnabled: process.env.BYPASS_AUTH === 'true',
-            adminCount: getAdminIds().length
+            adminCount
         });
     } catch (e) {
         console.error('Stats error:', e);
@@ -2305,7 +2272,7 @@ app.get('/api/admin/deletion-requests', requireAuth, async (req, res) => {
                 return {
                     ...formatDeletionRequest(r),
                     name: u?.name || r.name || 'Unknown Student',
-                    email: u?.email || r.email || `${r.studentId}@student.sbhs.nsw.edu.au`
+                    email: u?.email || r.email || `${r.studentId}@student.synchron.local`
                 };
             });
         } else {
@@ -2319,7 +2286,7 @@ app.get('/api/admin/deletion-requests', requireAuth, async (req, res) => {
             requests = result.rows.map(row => ({
                 ...formatDeletionRequest(row),
                 name: row.user_name || row.name || 'Unknown Student',
-                email: row.user_email || row.email || `${row.student_id}@student.sbhs.nsw.edu.au`
+                email: row.user_email || row.email || `${row.student_id}@student.synchron.local`
             }));
         }
         res.json(requests);
@@ -2386,7 +2353,7 @@ app.get('/api/admin/feedback', requireAdminOrInsiderAuth, async (req, res) => {
                 return {
                     ...f,
                     name: u ? u.name : 'Unknown Student',
-                    email: u ? u.email : `${f.studentId}@student.sbhs.nsw.edu.au`,
+                    email: u ? u.email : `${f.studentId}@student.synchron.local`,
                     submitterRole: u?.role || 'Student'
                 };
             });
@@ -2408,13 +2375,22 @@ app.get('/api/admin/feedback', requireAdminOrInsiderAuth, async (req, res) => {
                 createdAt: toIso(row.created_at),
                 updatedAt: toIso(row.updated_at),
                 name: row.name || 'Unknown Student',
-                email: row.email || `${row.student_id}@student.sbhs.nsw.edu.au`,
+                email: row.email || `${row.student_id}@student.synchron.local`,
                 submitterRole: row.submitter_role || 'Student'
             }));
         }
         if (!isDbEnabled) {
             const rank = { Insider: 0, Admin: 1, Student: 2 };
             entries.sort((a, b) => (rank[a.submitterRole] ?? 2) - (rank[b.submitterRole] ?? 2));
+        }
+        if (req.userRole === 'Insider') {
+            entries = entries.map((entry, idx) => ({
+                ...entry,
+                studentId: `hidden-${idx}`,
+                name: maskNameForInsider(entry.name),
+                email: null,
+                submitterRole: 'Hidden',
+            }));
         }
         res.json(entries);
     } catch (e) {
@@ -2423,7 +2399,8 @@ app.get('/api/admin/feedback', requireAdminOrInsiderAuth, async (req, res) => {
     }
 });
 
-app.put('/api/admin/feedback/:id', requireAuth, async (req, res) => {
+app.put('/api/admin/feedback/:id', requireAuth, async (req, res, next) => {
+    if (req.params.id === 'bulk') return next();
     try {
         const { id } = req.params;
         const { status } = req.body || {};
@@ -2466,7 +2443,8 @@ app.put('/api/admin/feedback/:id', requireAuth, async (req, res) => {
     }
 });
 
-app.delete('/api/admin/feedback/:id', requireAuth, async (req, res) => {
+app.delete('/api/admin/feedback/:id', requireAuth, async (req, res, next) => {
+    if (req.params.id === 'bulk') return next();
     try {
         const { id } = req.params;
 
@@ -2590,103 +2568,22 @@ const checkStudentAccess = async (req, res) => {
     return false;
 };
 
-const SBHS_PORTAL_API = 'https://api.sbhs.net.au/api/core';
-
-const forwardPortalQueryParams = (targetUrl, req) => {
-    const rawUrl = req.originalUrl || req.url || '';
-    const queryIdx = rawUrl.indexOf('?');
-    if (queryIdx !== -1) {
-        const rawParams = new URLSearchParams(rawUrl.slice(queryIdx + 1));
-        rawParams.forEach((val, key) => targetUrl.searchParams.append(key, val));
-        return;
-    }
-    if (req.query && typeof req.query === 'object') {
-        const appendNested = (obj, prefix = '') => {
-            for (const [k, v] of Object.entries(obj)) {
-                const key = prefix ? `${prefix}[${k}]` : k;
-                if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-                    appendNested(v, key);
-                } else if (Array.isArray(v)) {
-                    v.forEach(item => targetUrl.searchParams.append(`${key}[]`, String(item)));
-                } else if (v !== undefined && v !== null) {
-                    targetUrl.searchParams.append(key, String(v));
-                }
-            }
-        };
-        appendNested(req.query);
-    }
-};
-
-const PORTAL_TIMEOUT_MS = 15000;
-
-const sendPortalFailure = (res, status, generateMockData, user) => {
-    if (status === 404) return res.json(generateMockData(user));
-    const code = !status ? 504 : status >= 500 ? 502 : status === 401 ? 403 : status;
-    return res.status(code).json({ error: 'sbhs_unavailable', upstreamStatus: status || null });
-};
-
+// Timetable routes answer from LISS data when the student has some, and otherwise
+// return the made-up data passed in by each route.
 const resolveStudentPortalApi = async (req, res, subpath, generateMockData) => {
     const isAuthorized = await checkStudentAccess(req, res);
     if (!isAuthorized) return;
-    const studentId = req.params.studentId;
-    const authHeader = req.headers['authorization'];
-    if (process.env.BYPASS_AUTH !== 'true' && authHeader && authHeader.startsWith('Bearer ')) {
-        try {
-            const url = new URL(`${SBHS_PORTAL_API}/students/${studentId}/${subpath}`);
-            forwardPortalQueryParams(url, req);
-
-            if (subpath === 'clipboard/sessions') {
-                if (!url.searchParams.has('date[after]') && !url.searchParams.has('date[before]')) {
-                    const currentYear = new Date().getFullYear();
-                    url.searchParams.set('date[after]', `${currentYear}-01-01`);
-                    url.searchParams.set('date[before]', `${currentYear}-12-31`);
-                }
-                if (!url.searchParams.has('_itemsPerPage')) {
-                    url.searchParams.set('_itemsPerPage', '300');
-                }
-            }
-
-            const response = await fetch(url.toString(), {
-                headers: { 'Authorization': authHeader, 'Accept': 'application/json' },
-                signal: AbortSignal.timeout(PORTAL_TIMEOUT_MS)
-            });
-            if (response.ok) {
-                const data = await response.json();
-                return res.json(data);
-            }
-            const detail = (await response.text().catch(() => '')).slice(0, 300);
-            console.warn(`[proxy] SBHS API returned ${response.status} for ${subpath}: ${detail}`);
-            return sendPortalFailure(res, response.status, generateMockData, req.user);
-        } catch (e) {
-            console.error(`[proxy] SBHS API call failed for ${subpath}:`, e.message);
-            return sendPortalFailure(res, 0, generateMockData, req.user);
-        }
+    try {
+        const liss = await readLissPortal(req, subpath);
+        if (liss !== undefined) return res.json(liss);
+    } catch (error) {
+        console.error('[liss] portal read failed:', error?.code || error?.name || 'error');
+        return res.status(500).json({ error: 'Internal error' });
     }
     res.json(generateMockData(req.user));
 };
 
 const resolveGlobalPortalApi = async (req, res, subpath, generateMockData) => {
-    const authHeader = req.headers['authorization'];
-    if (process.env.BYPASS_AUTH !== 'true' && authHeader && authHeader.startsWith('Bearer ')) {
-        try {
-            const url = new URL(`${SBHS_PORTAL_API}/${subpath}`);
-            forwardPortalQueryParams(url, req);
-            const response = await fetch(url.toString(), {
-                headers: { 'Authorization': authHeader, 'Accept': 'application/json' },
-                signal: AbortSignal.timeout(PORTAL_TIMEOUT_MS)
-            });
-            if (response.ok) {
-                const data = await response.json();
-                return res.json(data);
-            }
-            const detail = (await response.text().catch(() => '')).slice(0, 300);
-            console.warn(`[proxy] SBHS API returned ${response.status} for global ${subpath}: ${detail}`);
-            return sendPortalFailure(res, response.status, generateMockData, req.user);
-        } catch (e) {
-            console.error(`[proxy] SBHS API call failed for global ${subpath}:`, e.message);
-            return sendPortalFailure(res, 0, generateMockData, req.user);
-        }
-    }
     res.json(generateMockData(req.user));
 };
 
@@ -2992,65 +2889,7 @@ registerRoutePair('/transit/plan', requireAdminAuth, async (req, res) => {
         return res.status(502).json({ error: 'trip_planning_failed' });
     }
 });
-const SBHS_TOKEN_ENDPOINT = 'https://auth.sbhs.net.au/token';
-const envFirst = (...names) => names.map(n => String(process.env[n] || '').trim()).find(Boolean) || '';
-const tokenLimit = rateLimit(
-    [makeLimiter(30, 60 * 1000)],
-    (req) => req.ip,
-    'Too many sign-in attempts. Wait a minute and try again.'
-);
-
-app.post('/api/auth/token', tokenLimit, async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const clientId = envFirst('SBHS_CLIENT_ID', 'VITE_SBHS_CLIENT_ID');
-    if (!clientId) {
-        return res.status(500).json({ error: 'server_misconfigured', error_description: 'SBHS_CLIENT_ID is not set on the server.' });
-    }
-
-    const { grant_type: grantType, code, refresh_token: refreshToken, redirect_uri: redirectUri } = req.body || {};
-    const form = new URLSearchParams({ client_id: clientId });
-    if (grantType === 'authorization_code' && typeof code === 'string' && code && code.length <= 4096) {
-        form.set('grant_type', 'authorization_code');
-        form.set('code', code);
-        form.set('redirect_uri', envFirst('SBHS_REDIRECT_URI', 'VITE_SBHS_REDIRECT_URI') || String(redirectUri || ''));
-    } else if (grantType === 'refresh_token' && typeof refreshToken === 'string' && refreshToken && refreshToken.length <= 4096) {
-        form.set('grant_type', 'refresh_token');
-        form.set('refresh_token', refreshToken);
-    } else {
-        return res.status(400).json({ error: 'invalid_request' });
-    }
-    const secret = envFirst('SBHS_CLIENT_SECRET', 'VITE_SBHS_CLIENT_SECRET');
-    if (secret) form.set('client_secret', secret);
-
-    try {
-        const response = await fetch(SBHS_TOKEN_ENDPOINT, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-            body: form,
-            signal: AbortSignal.timeout(10000)
-        });
-        const body = await response.text();
-        if (response.ok && getAllowedStagingUsers().length > 0) {
-            let tokenData = null;
-            try {
-                tokenData = JSON.parse(body);
-            } catch {
-                tokenData = null;
-            }
-            const userData = tokenData?.access_token ? await fetchSbhsUserInfo(tokenData.access_token) : null;
-            if (!isAllowedStagingUser(userData)) {
-                return res.status(403).json({
-                    error: STAGING_ACCESS_RESTRICTED_MESSAGE,
-                    error_description: STAGING_ACCESS_RESTRICTED_MESSAGE
-                });
-            }
-        }
-        res.status(response.status).type(response.headers.get('content-type') || 'application/json').send(body);
-    } catch (e) {
-        console.error('[auth] SBHS token request failed:', e?.message || e);
-        res.status(502).json({ error: 'sbhs_unreachable', error_description: 'Couldn’t reach SBHS. Try again.' });
-    }
-});
+registerLissRoutes(app, { requireStudentAuth });
 
 app.get('/health', (req, res) => {
     res.json({ status: 'ok' });
@@ -3070,7 +2909,6 @@ app.all('/api/*', (req, res) => {
     res.status(404).json({ error: 'Not found' });
 });
 
-const path = require('path');
 const clientDist = path.join(__dirname, '../client/dist');
 app.use(express.static(clientDist, {
     setHeaders: (res, filePath) => {
@@ -3093,6 +2931,10 @@ app.get('*', (req, res) => {
 });
 
 app.use((err, req, res, next) => {
+    if (req.path === '/api/liss' && err?.type === 'entity.parse.failed') return parseError(res);
+    if (req.path === '/api/liss' && err?.type === 'entity.too.large') {
+        return res.status(413).json({ error: { code: -32603, message: 'Request too large' }, id: null });
+    }
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large' });
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
     if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Each screenshot must be no more than 2 MB.' });

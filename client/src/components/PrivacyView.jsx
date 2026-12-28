@@ -109,44 +109,35 @@ const PrivacyView = ({ onBack, publicOnly = false, isAdmin = false }) => {
             <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-white">Privacy</h1>
         </div>
 
-        <Section icon={Server} title="Data from SBHS">
+        <Section icon={Server} title="School data">
             <Item label="Timetable, notices, awards and attendance">
-                Your browser gets this data directly from{' '}
-                <strong className="font-medium text-zinc-800 dark:text-zinc-200">student.sbhs.net.au</strong>{' '}
-                with your SBHS access token. Synchron does not receive or store it on its server.
+                Synchron shows this data from a copy saved on your device and from the Synchron server.
             </Item>
             <Item label="Where we store it">
                 This data stays on your device, in <strong className="font-medium text-zinc-800 dark:text-zinc-200">localStorage</strong> and
-                your browser's Service Worker cache. Synchron does not send it to its server. The local copy lets the app work offline.
-            </Item>
-            <Item label="SBHS data rules">
-                SBHS developer terms do not allow us to store this data on a central server. All timetable and school data stays in your browser.
+                your browser's Service Worker cache. The local copy lets the app work offline.
             </Item>
             <Item label="When we clear it">
                 Signing out clears localStorage and the Service Worker cache. If another student signs in, we clear the previous student's data first.
             </Item>
         </Section>
 
-        <Section icon={Lock} title="Sign-in tokens">
-            <Item label="Your SBHS access token">
-                Your browser stores the token in <strong className="font-medium text-zinc-800 dark:text-zinc-200">localStorage</strong>.
-                When your browser makes a request to Synchron, it sends the token so we can check your identity with SBHS. We discard it after that check and never save it to a database.
+        <Section icon={Lock} title="Sign-in session">
+            <Item label="Your session">
+                Your browser stores a local session in <strong className="font-medium text-zinc-800 dark:text-zinc-200">localStorage</strong> so the app can keep you signed in. Synchron does not keep a copy.
             </Item>
-            <Item label="How sign-in works">
-                After you sign in with SBHS, your browser sends an authorisation code to Synchron. Our server adds a private client secret and exchanges the code with SBHS for tokens. The secret never goes to your browser. The server sends the tokens to your device and does not keep them.
-            </Item>
-            <Item label="When we clear them">
-                Signing out removes the tokens from localStorage. Synchron does not keep a copy.
+            <Item label="When we clear it">
+                Signing out removes the session from localStorage.
             </Item>
         </Section>
 
         <Section icon={Database} title="Data stored by Synchron">
             <Item label="Your account record">
                 When you first sign in, we save your{' '}
-                <strong className="font-medium text-zinc-800 dark:text-zinc-200">student ID, name, email and year group</strong> from your SBHS identity token. We use these details to identify your account, manage your role and sync your preferences between devices.
+                <strong className="font-medium text-zinc-800 dark:text-zinc-200">student ID, name, email and year group</strong> from your school account. We use these details to identify your account, manage your role and sync your preferences between devices.
             </Item>
             <Item label="Preferences">
-                We save your theme, accent colour, ambient light and other display settings so they follow you between devices. These are your settings, not data from SBHS.
+                We save your theme, accent colour, ambient light and other display settings so they follow you between devices. These are your settings, not school data.
             </Item>
             <Item label="Canvas links">
                 We save the Canvas links you add so they are available on your other devices. They may also be used to suggest links for your class. Only you can view or change your links.
@@ -177,7 +168,7 @@ const PrivacyView = ({ onBack, publicOnly = false, isAdmin = false }) => {
                 canDelete={<Tag colour="green">Sign out</Tag>}
             />
             <GlanceRow
-                what="SBHS access &amp; refresh tokens"
+                what="Sign-in session"
                 where={<Tag colour="blue">localStorage</Tag>}
                 when={<Tag colour="zinc">Until sign-out</Tag>}
                 canDelete={<Tag colour="green">Sign out</Tag>}
@@ -220,7 +211,7 @@ const PrivacyView = ({ onBack, publicOnly = false, isAdmin = false }) => {
                     ? 'To delete your account and the data Synchron stores, sign in and go to Settings, then Privacy.'
                     : isAdmin
                         ? 'An administrator will review account deletion requests from admin accounts. Student accounts are deleted as soon as they are confirmed.'
-                        : 'After you confirm, we delete your account and the data Synchron stores, then sign you out. Signing out also clears SBHS data from this device. You can create a new account by signing in again.'}
+                        : 'After you confirm, we delete your account and the data Synchron stores, then sign you out. Signing out also clears school data from this device. You can create a new account by signing in again.'}
             </Item>
         </Section>
 
@@ -264,7 +255,7 @@ const PrivacyView = ({ onBack, publicOnly = false, isAdmin = false }) => {
 
         <Section icon={Smartphone} title="Offline use">
             <Item>
-                If you install Synchron on your device, your browser keeps a local copy of your timetable and other SBHS data so the app can work offline. This copy stays on your device and is cleared when you sign out.
+                If you install Synchron on your device, your browser keeps a local copy of your timetable and other school data so the app can work offline. This copy stays on your device and is cleared when you sign out.
             </Item>
         </Section>
 
