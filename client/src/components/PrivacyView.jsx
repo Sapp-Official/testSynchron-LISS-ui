@@ -110,7 +110,7 @@ const PrivacyView = ({ onBack, publicOnly = false, isAdmin = false }) => {
         </div>
 
         <Section icon={Server} title="School data">
-            <Item label="Timetable, notices, awards and attendance">
+            <Item label="Timetable and calendar">
                 Synchron shows this data from a copy saved on your device and from the Synchron server.
             </Item>
             <Item label="Where we store it">
@@ -162,7 +162,7 @@ const PrivacyView = ({ onBack, publicOnly = false, isAdmin = false }) => {
                     </thead>
                     <tbody className="divide-y divide-zinc-900/[0.06] dark:divide-white/[0.06]">
             <GlanceRow
-                what="Timetable, notices, awards, attendance"
+                what="Timetable and calendar"
                 where={<><Tag colour="blue">Your device only</Tag></>}
                 when={<Tag colour="zinc">Session / offline cache</Tag>}
                 canDelete={<Tag colour="green">Sign out</Tag>}

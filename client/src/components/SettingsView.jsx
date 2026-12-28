@@ -9,6 +9,8 @@ import { isValidBackgroundUrl, normalizeBackgroundUrl, normalizeBackgroundWash }
 import { haptic, isHapticsEnabled, setHapticsEnabled } from '../utils/haptics';
 import HapticOverlay from './HapticOverlay';
 import { checkEverythingNow } from '../utils/pageCache';
+import { PetChoices } from './pet/PetChoices';
+import { usePetPrefs, setPetPrefs } from '../utils/petPrefs';
 import { fetchPasskeys, passkeyBrowserMessage, registerPasskey, removePasskey } from '../services/api';
 
 const ACCENTS = [
@@ -154,12 +156,13 @@ const passkeyMessage = (error) => passkeyBrowserMessage(error) || error?.message
 const initialsOf = (user) => `${user?.givenName?.[0] || ''}${user?.surname?.[0] || ''}`.toUpperCase() || 'S';
 const SettingsView = ({
     user, theme, setTheme, colorTheme, setColorTheme, customAccent, setCustomAccent,
-    showClipboardEvents, setShowClipboardEvents, canvasLinksEnabled, setCanvasLinksEnabled, uiLook, setUiLook,
+    canvasLinksEnabled, setCanvasLinksEnabled, uiLook, setUiLook,
     ambientLight, setAmbientLight, festiveAmbient = false, background, setBackground, onSignOut, setView
 }) => {
     const { isInstalled, hasPrompt, isIOS, promptToInstall } = usePWAInstall();
     const [backgroundDraft, setBackgroundDraft] = useState(background?.image || '');
     const [hapticsEnabled, setHapticsEnabledState] = useState(() => isHapticsEnabled());
+    const { enabled: petEnabled } = usePetPrefs();
     const toggleHaptics = (next) => {
         setHapticsEnabled(next);
         setHapticsEnabledState(next);
@@ -368,6 +371,14 @@ const SettingsView = ({
                 <Row title={<span>Haptics <span className="font-normal text-zinc-500 dark:text-zinc-400">(where supported)</span></span>}>
                     <Switch checked={hapticsEnabled} onChange={toggleHaptics} label="Haptics" />
                 </Row>
+                <Row title="Ring pet" description="A small companion that sits at the corner of your Home screen. Off until you turn it on.">
+                    <Switch checked={petEnabled} onChange={(next) => setPetPrefs({ enabled: next })} label="Ring pet" />
+                </Row>
+                {petEnabled && (
+                    <Row title="Its tricks and name" stack>
+                        <PetChoices />
+                    </Row>
+                )}
                 <Row title={isPaperLook ? (
                     <span>Paper <span className="font-normal text-zinc-500 dark:text-zinc-400">{paperAccentOnly}</span></span>
                 ) : 'Accent colour'} stack>
@@ -514,9 +525,6 @@ const SettingsView = ({
             </Section>
 
             <Section label="Integrations">
-                <Row title="Clipboard on timetable">
-                    <Switch checked={showClipboardEvents} onChange={setShowClipboardEvents} label="Clipboard on timetable" />
-                </Row>
                 <LinkRow
                     icon={BookOpen}
                     title="Canvas links"

@@ -569,10 +569,6 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
         { id: 'home', label: 'My Synchron' },
         { id: 'timetable', label: 'Timetable' },
         { id: 'calendar', label: 'Calendar' },
-        { id: 'notices', label: 'Notices' },
-        { id: 'awards', label: 'Awards' },
-        { id: 'clipboard', label: 'Clipboard' },
-        { id: 'attendance', label: 'Attendance' },
         { id: 'feedback', label: 'Feedback' },
         { id: 'canvas-links', label: 'Canvas Links' }
     ]);

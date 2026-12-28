@@ -25,6 +25,7 @@ const providers = [
         jsonrpc: '2.0',
         teacher: { TeacherId: 'T_TEST', TeacherCode: 'TEST', Title: 'Ms', Surname: 'Example', Email: 'discard@example.test' },
         student: { StudentId: 'S_TEST', FirstName: 'Discard', Surname: 'This', Email: ` ${studentEmail} ` },
+        room: { RoomId: 'R_TEST', RoomCode: 'C3', Name: 'C3', Capacity: 29 },
         lesson: { DayNumber: 1, Period: '1', ClassCode: '12ENG1', TeacherId: 'T_TEST', RoomCode: 'A1' },
         daily: { Date: '20270201T00:00:00', Period: '1', ClassCode: '12ENG1', TeacherIds: 'T_TEST', Rooms: 'A2', Replacing: 'T_ALT' },
     },
@@ -32,6 +33,7 @@ const providers = [
         name: 'Edval',
         teacher: { TeacherId: 'T_TEST', Code: 'TEST', Title: 'Ms', Surname: 'Example', Email: 'discard@example.test' },
         student: { StudentId: 'S_TEST', FirstName: 'Discard', Surname: 'This', Email: studentEmail },
+        room: { RoomId: 'R_TEST', RoomCode: 'C3', Name: 'C3', Capacity: 29 },
         lesson: { DayNumber: 1, Period: '1', ClassCode: '12ENG1', TeacherId: 'T_TEST', RoomId: 'A1' },
         daily: { Date: '20270201T00:00:00', Period: '1', ClassCode: '12ENG1', TeacherIds: 'T_TEST', Rooms: 'A2', Replacing: 'T_ALT' },
     },
@@ -50,23 +52,58 @@ async function call(method, params, withJsonRpc) {
         throw new Error(`${method} failed (${response.status}): ${JSON.stringify(body)}`);
     }
     console.log(`${method}: ok`);
+    return body.result;
 }
 
 const main = async () => {
     for (const provider of providers) {
         console.log(`\n${provider.name}`);
-        await call('liss.hello', [], Boolean(provider.jsonrpc));
-        await call('liss.publishTeachers', [auth, '20270101T00:00:00', [provider.teacher]], Boolean(provider.jsonrpc));
-        await call('liss.publishStudents', [auth, '20270101T00:00:00', [provider.student]], Boolean(provider.jsonrpc));
-        await call('liss.publishClassMemberships', [auth, [{ StudentId: 'S_TEST', ClassCode: '12ENG1' }], '20270101T00:00:00'], Boolean(provider.jsonrpc));
-        await call('liss.publishClasses', [auth, 2027, [{ ClassCode: '12ENG1', CourseName: '12 English' }]], Boolean(provider.jsonrpc));
+        const rpc = Boolean(provider.jsonrpc);
+        await call('liss.hello', [], rpc);
+
+        // Publish all data the receiver stores.
+        await call('liss.publishTeachers', [auth, '20270101T00:00:00', [provider.teacher]], rpc);
+        await call('liss.publishRooms', [auth, '20270101T00:00:00', [provider.room]], rpc);
+        await call('liss.publishStudents', [auth, '20270101T00:00:00', [provider.student]], rpc);
+        await call('liss.publishClassMemberships', [auth, [{ StudentId: 'S_TEST', ClassCode: '12ENG1' }], '20270101T00:00:00'], rpc);
+        await call('liss.publishClasses', [auth, 2027, [{ ClassCode: '12ENG1', CourseName: '12 English' }]], rpc);
         await call('liss.publishBellTimes', [auth, '', [
             { DayNumber: 1, DayName: 'MonA', Period: '1', StartTime: '8:55', EndTime: '9:55', Type: 'T' },
             { DayNumber: 1, DayName: 'MonA', Period: '2', StartTime: '10:00', EndTime: '11:00', Type: 'T' },
-        ]], Boolean(provider.jsonrpc));
-        await call('liss.publishCalendar', [auth, [{ Date: '20270203T00:00:00', DayName: 'WedB', DayNumber: 8 }]], Boolean(provider.jsonrpc));
-        await call('liss.publishTimetable', [auth, [provider.lesson, { ...provider.lesson, DayNumber: 8, Period: '2' }], 2027], Boolean(provider.jsonrpc));
-        await call('liss.publishDailyData', [auth, '20270201T00:00:00', '20270201T00:00:00', [provider.daily]], Boolean(provider.jsonrpc));
+        ]], rpc);
+        await call('liss.publishCalendar', [auth, [{ Date: '20270203T00:00:00', DayName: 'WedB', DayNumber: 8 }]], rpc);
+        await call('liss.publishTimetable', [auth, [provider.lesson, { ...provider.lesson, DayNumber: 8, Period: '2' }], 2027], rpc);
+        await call('liss.publishDailyData', [auth, '20270201T00:00:00', '20270201T00:00:00', [provider.daily]], rpc);
+        await call('liss.publishDailyDeltas', [auth, '20270201T00:00:00', '20270203T00:00:00', [provider.daily]], rpc);
+        await call('liss.publishEventsAndAbsences', [auth, '20270201T00:00:00', '20270203T00:00:00', [
+            { start: '20270202T9:00', finish: '20270202T15:30', name: 'Yr7 excursion', type: 'excursion', description: 'Plywood factory' },
+            { start: '20270202T9:00', finish: '20270202T15:30', who: 'ARC', reasonCode: 'SK' },
+        ]], rpc);
+        await call('liss.publishFamilies', [auth, [{
+            Code: 'SMITH041',
+            Name: 'Mr & Mrs Smith',
+            Email: 'jenny.smith@example.test',
+            Children: [{ Code: 'SMI51235', FirstName: 'Kenny', Surname: 'Smith' }],
+        }]], rpc);
+        await call('liss.changeClassMembership', [auth, 'S_TEST', '20270201T00:00:00', ['12ENG1'], ['12MAT1']], rpc);
+
+        // Read methods must answer with data or an empty array.
+        for (const method of [
+            'liss.getTeachers',
+            'liss.getRooms',
+            'liss.getStudents',
+            'liss.getClassMemberships',
+            'liss.getClasses',
+            'liss.getTimetableStructures',
+            'liss.getTimetable',
+            'liss.getBellTimes',
+            'liss.getCalendar',
+            'liss.getCourses',
+            'liss.getFamilies',
+        ]) {
+            const result = await call(method, [auth], rpc);
+            if (!Array.isArray(result)) throw new Error(`${method} did not return an array`);
+        }
     }
 };
 

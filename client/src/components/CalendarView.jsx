@@ -4,6 +4,7 @@ import { haptic } from '../utils/haptics';
 import HapticOverlay from './HapticOverlay';
 import { ChevronLeft, ChevronRight, Calendar as CalIcon, Clock, X, RotateCcw } from 'lucide-react';
 import { calendarPage, termsPage, closureLabel } from '../services/pageData';
+import { WEBCAL_STORAGE_KEY } from '../services/api';
 import { useCachedLoad } from '../utils/pageCache';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { motion, AnimatePresence, LayoutGroup, MotionConfig } from 'framer-motion';
@@ -240,6 +241,25 @@ const CalendarView = ({ user }) => {
   const [selectedDate, setSelectedDate] = useState(null);
   const [showFlyout, setShowFlyout] = useState(false);
   const [dayDirection, setDayDirection] = useState(1);
+  const [webcalUrl, setWebcalUrl] = useState(() => {
+    try { return localStorage.getItem(WEBCAL_STORAGE_KEY) || ''; } catch { return ''; }
+  });
+  const [webcalDraft, setWebcalDraft] = useState(webcalUrl);
+  const saveWebcal = (event) => {
+    event.preventDefault();
+    const value = webcalDraft.trim();
+    try {
+      if (value) localStorage.setItem(WEBCAL_STORAGE_KEY, value);
+      else localStorage.removeItem(WEBCAL_STORAGE_KEY);
+    } catch {}
+    setWebcalUrl(value);
+    setWebcalDraft(value);
+  };
+  const clearWebcal = () => {
+    try { localStorage.removeItem(WEBCAL_STORAGE_KEY); } catch {}
+    setWebcalUrl('');
+    setWebcalDraft('');
+  };
   const isWide = useMediaQuery('(min-width: 1024px)');
   const panelRef = useRef(null);
 
@@ -348,6 +368,36 @@ const CalendarView = ({ user }) => {
             </motion.button>
           </div>
         </motion.div>
+
+        <form onSubmit={saveWebcal} className="mb-5 flex flex-wrap items-center gap-2">
+          <label htmlFor="calendar-webcal" className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Calendar link
+          </label>
+          <input
+            id="calendar-webcal"
+            type="url"
+            inputMode="url"
+            value={webcalDraft}
+            onChange={(event) => setWebcalDraft(event.target.value)}
+            placeholder="webcal://… or https://…/calendar.ics"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-m-line bg-m-card px-2.5 text-[13px] text-zinc-900 placeholder:text-zinc-400 dark:text-white"
+          />
+          <button
+            type="submit"
+            className="h-9 shrink-0 rounded-lg border border-m-line px-3 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-900/[0.04] dark:text-zinc-200 dark:hover:bg-white/[0.06]"
+          >
+            {webcalUrl ? 'Update' : 'Use link'}
+          </button>
+          {webcalUrl && (
+            <button
+              type="button"
+              onClick={clearWebcal}
+              className="h-9 shrink-0 rounded-lg border border-m-line px-3 text-[13px] font-medium text-zinc-600 transition-colors hover:bg-zinc-900/[0.04] dark:text-zinc-300 dark:hover:bg-white/[0.06]"
+            >
+              Clear
+            </button>
+          )}
+        </form>
 
         <div className="flex flex-col lg:flex-row">
           <div className="flex-1 min-w-0">

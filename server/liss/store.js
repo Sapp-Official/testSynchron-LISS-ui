@@ -10,6 +10,7 @@ const bump = () => { revision += 1; };
 let memory = null;
 const state = () => (memory ??= {
     teachers: new Map(),
+    rooms: new Map(),
     students: new Map(),
     memberships: new Map(),
     classes: new Map(),
@@ -17,6 +18,8 @@ const state = () => (memory ??= {
     variations: new Map(),
     bellTimes: [],
     calendar: new Map(),
+    events: new Map(),
+    families: new Map(),
 });
 
 const chunks = (values, size = BATCH_SIZE) => Array.from(
@@ -42,6 +45,7 @@ async function insertRows(client, table, columns, rows, conflict = '') {
 }
 
 const teacherColumns = [['teacher_id', 'teacherId'], ['code', 'code'], ['display_name', 'displayName']];
+const roomColumns = [['room_id', 'roomId'], ['data', 'data', JSON.stringify]];
 const studentColumns = [['student_id_hash', 'studentIdHash'], ['email_hash', 'emailHash']];
 const membershipColumns = [['student_id_hash', 'studentIdHash'], ['class_code', 'classCode']];
 const classColumns = [['class_code', 'classCode'], ['class_name', 'className'], ['subject_code', 'subjectCode']];
@@ -49,6 +53,8 @@ const lessonColumns = [['class_code', 'classCode'], ['day', 'day'], ['period', '
 const variationColumns = [['date', 'date'], ['period', 'period'], ['class_code', 'classCode'], ['room', 'room'], ['teacher_id', 'teacherId'], ['replacing', 'replacing']];
 const bellColumns = [['id', 'id'], ['data', 'data', JSON.stringify]];
 const calendarColumns = [['id', 'id'], ['data', 'data', JSON.stringify]];
+const eventColumns = [['id', 'id'], ['start_date', 'startDate'], ['end_date', 'endDate'], ['data', 'data', JSON.stringify]];
+const familyColumns = [['code', 'code'], ['data', 'data', JSON.stringify]];
 
 async function saveTeachers(rows) {
     if (!rows.length) return;
@@ -66,6 +72,26 @@ async function saveTeachers(rows) {
         teacherColumns,
         rows,
         'ON CONFLICT (teacher_id) DO UPDATE SET code = EXCLUDED.code, display_name = EXCLUDED.display_name'
+    ));
+    bump();
+}
+
+async function saveRooms(rows) {
+    if (!rows.length) return;
+    if (!db.hasDb()) {
+        const current = state();
+        const rooms = new Map(current.rooms);
+        rows.forEach((row) => rooms.set(row.roomId, row));
+        memory = { ...current, rooms };
+        bump();
+        return;
+    }
+    await db.withTransaction((client) => insertRows(
+        client,
+        'liss_rooms',
+        roomColumns,
+        rows,
+        'ON CONFLICT (room_id) DO UPDATE SET data = EXCLUDED.data'
     ));
     bump();
 }
@@ -130,6 +156,46 @@ async function saveCalendar(rows) {
     bump();
 }
 
+async function saveFamilies(rows) {
+    if (!rows.length) return;
+    if (!db.hasDb()) {
+        const current = state();
+        const families = new Map(current.families);
+        rows.forEach((row) => families.set(row.code, row));
+        memory = { ...current, families };
+        bump();
+        return;
+    }
+    await db.withTransaction((client) => insertRows(
+        client,
+        'liss_families',
+        familyColumns,
+        rows,
+        'ON CONFLICT (code) DO UPDATE SET data = EXCLUDED.data'
+    ));
+    bump();
+}
+
+/** Replaces the events overlapping the date range, the same way the other LISS snapshots work. */
+async function replaceEvents(startDate, endDate, rows) {
+    if (!db.hasDb()) {
+        const current = state();
+        const events = new Map(current.events);
+        for (const [key, row] of events) {
+            if (row.endDate >= startDate && row.startDate <= endDate) events.delete(key);
+        }
+        rows.forEach((row) => events.set(row.id, row));
+        memory = { ...current, events };
+        bump();
+        return;
+    }
+    await db.withTransaction(async (client) => {
+        await client.query('DELETE FROM liss_events WHERE end_date >= $1 AND start_date <= $2', [startDate, endDate]);
+        await insertRows(client, 'liss_events', eventColumns, rows, 'ON CONFLICT (id) DO UPDATE SET start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date, data = EXCLUDED.data');
+    });
+    bump();
+}
+
 /** Replaces the classes of the mentioned students, and leaves everyone else alone. */
 async function replaceMemberships(studentHashes, rows) {
     if (!db.hasDb()) {
@@ -149,6 +215,42 @@ async function replaceMemberships(studentHashes, rows) {
             await client.query('DELETE FROM liss_class_memberships WHERE student_id_hash = ANY($1::text[])', [batch]);
         }
         await insertRows(client, 'liss_class_memberships', membershipColumns, rows, 'ON CONFLICT DO NOTHING');
+    });
+    bump();
+}
+
+/** Adds and removes a few classes for one student, for liss.changeClassMembership. */
+async function changeMemberships(studentIdHash, outOfClasses, intoClasses) {
+    if (!db.hasDb()) {
+        const current = state();
+        const memberships = new Map(current.memberships);
+        for (const classCode of outOfClasses) {
+            memberships.delete(membershipKey({ studentIdHash, classCode }));
+        }
+        for (const classCode of intoClasses) {
+            const row = { studentIdHash, classCode };
+            memberships.set(membershipKey(row), row);
+        }
+        memory = { ...current, memberships };
+        bump();
+        return;
+    }
+    await db.withTransaction(async (client) => {
+        if (outOfClasses.length) {
+            await client.query(
+                'DELETE FROM liss_class_memberships WHERE student_id_hash = $1 AND class_code = ANY($2::text[])',
+                [studentIdHash, outOfClasses]
+            );
+        }
+        if (intoClasses.length) {
+            await insertRows(
+                client,
+                'liss_class_memberships',
+                membershipColumns,
+                intoClasses.map((classCode) => ({ studentIdHash, classCode })),
+                'ON CONFLICT DO NOTHING'
+            );
+        }
     });
     bump();
 }
@@ -282,12 +384,59 @@ async function teachersByKeys(keys) {
     return result.rows;
 }
 
+async function allTeachers() {
+    if (!db.hasDb()) return [...state().teachers.values()];
+    const result = await db.query('SELECT teacher_id AS "teacherId", code, display_name AS "displayName" FROM liss_teachers');
+    return result.rows;
+}
+
+async function allRooms() {
+    if (!db.hasDb()) return [...state().rooms.values()].map((row) => row.data);
+    const result = await db.query('SELECT data FROM liss_rooms');
+    return result.rows.map((row) => row.data);
+}
+
+async function allClasses() {
+    if (!db.hasDb()) return [...state().classes.values()];
+    const result = await db.query('SELECT class_code AS "classCode", class_name AS "className", subject_code AS "subjectCode" FROM liss_classes');
+    return result.rows;
+}
+
+async function allLessons() {
+    if (!db.hasDb()) return [...state().lessons.values()];
+    const result = await db.query(
+        `SELECT class_code AS "classCode", day, period, start_time AS "startTime", end_time AS "endTime",
+                room, teacher_id AS "teacherId"
+         FROM liss_timetable_lessons`
+    );
+    return result.rows;
+}
+
 async function calendarBetween(startDate, endDate) {
     if (!db.hasDb()) {
         return [...state().calendar.values()].filter((row) => row.id >= startDate && row.id <= endDate);
     }
     const result = await db.query('SELECT id, data FROM liss_calendar WHERE id >= $1 AND id <= $2', [startDate, endDate]);
     return result.rows;
+}
+
+async function eventsBetween(startDate, endDate) {
+    if (!db.hasDb()) {
+        return [...state().events.values()]
+            .filter((row) => row.endDate >= startDate && row.startDate <= endDate)
+            .map((row) => row.data);
+    }
+    const result = await db.query(
+        'SELECT id, data FROM liss_events WHERE end_date >= $1 AND start_date <= $2',
+        [startDate, endDate]
+    );
+    return result.rows.map((row) => row.data);
+}
+
+async function allFamilies() {
+    if (!db.hasDb()) return [...state().families.values()].map((row) => row.data);
+    const result = await db.query('SELECT data FROM liss_families');
+    return result.rows.map((row) => row.data);
 }
 
 async function bellTimes() {
@@ -299,10 +448,14 @@ async function bellTimes() {
 module.exports = {
     revision: () => revision,
     saveTeachers,
+    saveRooms,
     saveStudents,
     saveClasses,
     saveCalendar,
+    saveFamilies,
+    replaceEvents,
     replaceMemberships,
+    changeMemberships,
     replaceTimetable,
     replaceVariations,
     replaceBellTimes,
@@ -312,6 +465,12 @@ module.exports = {
     lessonsByClasses,
     variationsBetween,
     teachersByKeys,
+    allTeachers,
+    allRooms,
+    allClasses,
+    allLessons,
     calendarBetween,
+    eventsBetween,
+    allFamilies,
     bellTimes,
 };

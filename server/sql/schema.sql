@@ -288,6 +288,24 @@ CREATE TABLE IF NOT EXISTS liss_calendar (
   data JSONB NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS liss_rooms (
+  room_id TEXT PRIMARY KEY,
+  data JSONB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS liss_events (
+  id TEXT PRIMARY KEY,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  data JSONB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS liss_events_range_idx ON liss_events (start_date, end_date);
+
+CREATE TABLE IF NOT EXISTS liss_families (
+  code TEXT PRIMARY KEY,
+  data JSONB NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS app_users_email_lower_idx ON app_users (LOWER(email));
 
 CREATE TABLE IF NOT EXISTS auth_otp_codes (

@@ -1,12 +1,9 @@
 import { format } from 'date-fns';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { hasCycleClasses, isV2Day, normalizeV2Complete, normalizeV2Day, rememberSubjectColours } from '../utils/timetable';
-import { clearPageCache, loadSaved, noteTrouble, setServingCachedData, track, troubleSince } from '../utils/pageCache';
+import { clearPageCache, noteTrouble, setServingCachedData, track, troubleSince } from '../utils/pageCache';
 import { isFresh, timetableAge, TODAY } from '../utils/freshness';
 export { onCachedDataChange } from '../utils/pageCache';
-import { normaliseList, normaliseIssuedAward, normaliseIssuedPrize, normaliseRollover, normaliseAward, normaliseHouse, normaliseNomination, normalisePrize } from '../utils/awardScheme';
-
-import { mockDailyNews } from './mockData';
 
 const SYSTEM_API_URL = import.meta.env.VITE_ADMIN_API_URL || '/api';
 
@@ -175,17 +172,6 @@ export const logout = (redirectToLogin = false) => {
 };
 
 export const isAuthenticated = () => !!getAccessToken();
-
-// The school portal API is gone. These return the made-up data in mockData.js.
-async function fetchWithAuth(endpoint) {
-    if (endpoint.startsWith('/dailynews/list.json')) {
-        return { ...mockDailyNews, date: format(new Date(), 'yyyy-MM-dd') };
-    }
-    if (endpoint.startsWith('/diarycalendar/events.json')) return [];
-    if (endpoint.startsWith('/calendar/days.json')) return {};
-    if (endpoint.startsWith('/calendar/terms.json')) return { terms: {} };
-    return {};
-}
 
 const DAY_CACHE_LIMIT = 120;
 const dayCache = new Map();
@@ -457,11 +443,6 @@ export const fetchCompleteTimetable = async (studentId) => {
     return normalized;
 };
 
-export const fetchDailyNews = async (date) => {
-    const dateStr = date ? `?date=${format(date, 'yyyy-MM-dd')}` : '';
-    return fetchWithAuth(`/dailynews/list.json${dateStr}`);
-};
-
 export const fetchUserInfo = async () => {
     const token = await getValidAccessToken();
     const response = await timedFetch(`${SYSTEM_API_URL}/auth/me`, {
@@ -475,21 +456,25 @@ export const fetchUserInfo = async () => {
     return response.json();
 };
 
+export const WEBCAL_STORAGE_KEY = 'calendar_webcal_url';
+export const readWebcalUrl = () => {
+    try {
+        return localStorage.getItem(WEBCAL_STORAGE_KEY) || '';
+    } catch {
+        return '';
+    }
+};
+
 export const fetchCalendarEvents = async (from, to) => {
     const params = new URLSearchParams();
     if (from) params.append('from', format(from, 'yyyy-MM-dd'));
     if (to) params.append('to', format(to, 'yyyy-MM-dd'));
-    return fetchWithAuth(`/diarycalendar/events.json?${params.toString()}`);
+    const webcalUrl = readWebcalUrl();
+    if (webcalUrl) params.append('url', webcalUrl);
+    return fetchFromBackend(`/calendar/events?${params.toString()}`);
 };
 
-export const fetchDateInfo = async (date) => {
-    const dateStr = date ? format(date, 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd');
-    return fetchWithAuth(`/calendar/days.json?from=${dateStr}&to=${dateStr}`);
-};
-
-export const fetchTerms = async (year) => {
-    return fetchWithAuth(`/calendar/terms.json${year ? `?year=${year}` : ''}`);
-};
+export const fetchTerms = async () => ({ terms: {} });
 
 /** Everything the server has to say in one go: status, announcements, replies, role and settings. */
 export const fetchUpdates = async () => {
@@ -531,8 +516,6 @@ async function fetchFromBackend(endpoint) {
     return response.json();
 }
 
-export const fetchStudentAwards = (studentId) =>
-    fetchFromBackend(`/students/${studentId}/award-scheme/awards`).then(data => normaliseList(data, normaliseIssuedAward));
 export const fetchStudentEnrolments = (studentId, schoolYear) =>
     fetchFromBackend(`/students/${encodeURIComponent(studentId)}/enrolments?context=${encodeURIComponent(schoolYear)}`);
 export const fetchTransitStops = (query) => fetchFromBackend(`/transit/stops?query=${encodeURIComponent(query)}`);
@@ -545,443 +528,7 @@ export const planTransitTrip = (origin, destination, when, arriveBy = false, mod
     if (modes.length) params.set('modes', modes.join(','));
     return fetchFromBackend(`/transit/plan?${params.toString()}`);
 };
-export const fetchStudentAttendanceScanIn = async (studentId, date) => {
-    try {
-        return await fetchFromBackend(`/students/${studentId}/attendance/scan-ins/${encodeURIComponent(date)}`);
-    } catch (error) {
-        if (String(error?.message || '').includes('Backend API Error 404')) return null;
-        throw error;
-    }
-};
 const listItems = (data) => (Array.isArray(data?.member) ? data.member : Array.isArray(data) ? data : []);
-
-const fetchAllPortalPages = async (endpoint, params = {}) => {
-    const pageSize = 300;
-    const items = [];
-    const seen = new Set();
-    for (let page = 1; page <= 20; page++) {
-        const query = new URLSearchParams({ ...params, _itemsPerPage: String(pageSize), _page: String(page) });
-        const batch = listItems(await fetchFromBackend(`${endpoint}?${query.toString()}`));
-        const fresh = batch.filter(item => item?.id == null || !seen.has(String(item.id)));
-        fresh.forEach(item => item?.id != null && seen.add(String(item.id)));
-        items.push(...fresh);
-        if (batch.length < pageSize || !fresh.length) break;
-    }
-    return items;
-};
-
-const dayKeyOfValue = (value) => {
-    const text = String(value || '');
-    return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : '';
-};
-
-const clockOfValue = (value) => {
-    const text = String(value || '').trim();
-    if (!text) return '';
-    const bare = text.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
-    if (bare) return formatArrivalTime(`${bare[1]}:${bare[2]}`);
-    const date = new Date(text);
-    return Number.isNaN(date.getTime()) ? '' : format(date, 'h:mm a').toLowerCase();
-};
-
-const idFromRef = (ref) => {
-    const text = typeof ref === 'string' ? ref : ref?.['@id'] || '';
-    const match = text.match(/(\d+)\/?$/);
-    return match ? match[1] : '';
-};
-
-export const fetchAbsenceReasons = () =>
-    fetchFromBackend('/attendance/absence-reasons?_itemsPerPage=200').then(data => listItems(data).map(reason => ({
-        id: String(reason.id),
-        code: reason.code || '',
-        description: reason.description || reason.code || 'Absence',
-        unexplained: !!(reason.isUnexplained ?? reason.unexplained),
-        counted: (reason.isCounted ?? reason.counted) !== false
-    })));
-
-export const fetchStudentAbsences = (studentId, { from, to } = {}) =>
-    fetchAllPortalPages(`/students/${studentId}/attendance/absences`, {
-        ...(from ? { 'date[after]': from } : {}),
-        ...(to ? { 'date[before]': to } : {})
-    }).then(items => items.map(item => ({
-        id: item.id ?? `${item.date}-${item.timeStart || ''}`,
-        dateKey: dayKeyOfValue(item.date),
-        type: item.typeExtended || item.type || 'Absence',
-        timeStart: clockOfValue(item.timeStart),
-        timeEnd: clockOfValue(item.timeEnd),
-        partial: !!(item.timeStart || item.timeEnd),
-        reasonId: String(item.reason?.id ?? idFromRef(item.reason) ?? ''),
-        reason: item.reason && typeof item.reason === 'object' ? {
-            code: item.reason.code || '',
-            description: item.reason.description || item.reason.code || '',
-            unexplained: !!(item.reason.isUnexplained ?? item.reason.unexplained)
-        } : null
-    })).filter(item => item.dateKey));
-
-export const fetchStudentScanIns = (studentId, { from, to } = {}) =>
-    fetchAllPortalPages(`/students/${studentId}/attendance/scan-ins`, {
-        ...(from ? { 'date[after]': from } : {}),
-        ...(to ? { 'date[before]': to } : {})
-    }).then(items => items.map(item => ({
-        id: item.id ?? item.dateId ?? item.date,
-        dateKey: dayKeyOfValue(item.date) || dayKeyOfValue(item.timestamp),
-        time: clockOfValue(item.timestamp),
-        kiosk: item.kiosk?.name || item.kioskName || ''
-    })).filter(item => item.dateKey));
-
-export const fetchStudentBadges = (studentId) =>
-    fetchFromBackend(`/students/${studentId}/award-scheme/badges`).then(data => normaliseList(data, normaliseIssuedAward));
-export const fetchStudentDecorations = async (studentId, yearGroup) => {
-    const currentYear = new Date().getFullYear();
-    const currentYearGroup = Number(yearGroup);
-    const firstYear = Number.isInteger(currentYearGroup) && currentYearGroup >= 7 && currentYearGroup <= 12
-        ? currentYear - (currentYearGroup - 7)
-        : currentYear;
-    const years = Array.from({ length: currentYear - firstYear + 1 }, (_, index) => firstYear + index);
-    const load = (year) => fetchFromBackend(`/students/${studentId}/award-scheme/decorations?context=${year}&_itemsPerPage=300`)
-        .then(data => normaliseList(data, normaliseIssuedAward));
-    // Earlier years are finished, so they only need looking at once a month.
-    const records = await Promise.all(years.map(year => (year === currentYear
-        ? load(year)
-        : loadSaved(`decorations:v1:${studentId}:${year}`, () => load(year), 30 * 864e5))));
-    return records.flat();
-};
-export const fetchStudentPrizes = (studentId) =>
-    fetchFromBackend(`/students/${studentId}/award-scheme/prizes`).then(data => normaliseList(data, normaliseIssuedPrize));
-export const fetchStudentRollover = (studentId) =>
-    fetchFromBackend(`/students/${studentId}/award-scheme/rollover`).then(normaliseRollover);
-
-const formatDay = (iso) => (iso ? format(new Date(iso), 'EEE d MMM yyyy') : '');
-const formatTimeRange = (start, end) => (start ? `${format(new Date(start), 'h:mm a')}${end ? ` – ${format(new Date(end), 'h:mm a')}` : ''}` : '');
-
-const clipboardStaffName = (member) => {
-    if (!member) return '';
-    if (typeof member === 'string') {
-        return member.includes('://') || member.startsWith('/') ? '' : member;
-    }
-    return [member.firstName, member.lastName].filter(Boolean).join(' ')
-        || member.name || member.displayName || '';
-};
-const clipboardColour = (hex) => {
-    const m = typeof hex === 'string' && hex.trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
-    return m ? `#${m[1].toLowerCase()}` : null;
-};
-
-const clipboardStaffList = (staff) => (Array.isArray(staff) ? staff : staff ? [staff] : [])
-    .map(clipboardStaffName)
-    .filter(Boolean);
-
-const clipboardFieldKey = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const clipboardFieldValue = (value) => {
-    if (typeof value === 'string' || typeof value === 'number') {
-        const text = String(value).trim();
-        return text || '';
-    }
-    if (!value || typeof value !== 'object') return '';
-    for (const key of ['value', 'fieldValue', 'customFieldValue', 'data', 'text']) {
-        if (value[key] !== undefined && value[key] !== null) {
-            const text = clipboardFieldValue(value[key]);
-            if (text) return text;
-        }
-    }
-    return '';
-};
-
-const formatArrivalTime = (value) => {
-    const text = String(value || '').trim();
-    if (!text) return '';
-    const digits = /^\d{3,4}$/.test(text) ? text.padStart(4, '0') : null;
-    const match = digits
-        ? [null, digits.slice(0, 2), digits.slice(2), null]
-        : text.match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.)?$/i);
-    if (!match) return text;
-    let hours = Number(match[1]);
-    const minutes = Number(match[2]);
-    const meridiem = match[3]?.toLowerCase().replace(/\./g, '');
-    if (hours > 23 || minutes > 59) return text;
-    if (meridiem === 'pm' && hours < 12) hours += 12;
-    if (meridiem === 'am' && hours === 12) hours = 0;
-    const period = hours >= 12 ? 'pm' : 'am';
-    return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${period}`;
-};
-
-const arrivalTimeFromFields = (customFieldsData) => {
-    if (customFieldsData && !Array.isArray(customFieldsData) && typeof customFieldsData === 'object') {
-        const directValue = customFieldsData.fixtures_arrivalTime;
-        if (directValue !== undefined && directValue !== null) {
-            return clipboardFieldValue(directValue);
-        }
-    }
-    const isArrivalTime = (value) => clipboardFieldKey(value) === 'arrivaltime';
-    const fieldName = (field) => typeof field === 'string'
-        ? field
-        : field?.name || field?.label || field?.title || field?.fieldName;
-
-    if (Array.isArray(customFieldsData)) {
-        const field = customFieldsData.find(item => [
-            fieldName(item), fieldName(item?.field), fieldName(item?.customField), fieldName(item?.definition)
-        ].some(isArrivalTime));
-        return field ? clipboardFieldValue(field) : '';
-    }
-    if (!customFieldsData || typeof customFieldsData !== 'object') return '';
-
-    for (const [key, value] of Object.entries(customFieldsData)) {
-        if (isArrivalTime(key)) return clipboardFieldValue(value);
-        if (value && typeof value === 'object' && !Array.isArray(value)) {
-            const nestedName = fieldName(value) || fieldName(value.field) || fieldName(value.customField) || fieldName(value.definition);
-            if (isArrivalTime(nestedName)) return clipboardFieldValue(value);
-            for (const [nestedKey, nestedValue] of Object.entries(value)) {
-                if (isArrivalTime(nestedKey)) return clipboardFieldValue(nestedValue);
-            }
-        }
-    }
-    return '';
-};
-
-const clipboardItemArrivalTime = (item) => {
-    if (!item || typeof item !== 'object') return '';
-    for (const container of [
-        item.customFieldsData,
-        item.customFields,
-        item.fields,
-        item.fixture?.customFieldsData,
-        item.session?.customFieldsData
-    ]) {
-        const value = arrivalTimeFromFields(container);
-        if (value) return value;
-    }
-    for (const key of ['arrivalTime', 'arrival_time', 'arriveAt']) {
-        const value = clipboardFieldValue(item[key]);
-        if (value) return value;
-    }
-    return '';
-};
-
-/** Each mark only names its session, so it needs the list of sessions to say what and when it was. */
-export const fetchStudentClipboardAttendance = async (studentId, loadSessions) => {
-    const attendanceData = await fetchFromBackend(`/students/${studentId}/clipboard/attendance?_itemsPerPage=300`);
-    const attendanceItems = attendanceData && Array.isArray(attendanceData.member)
-        ? attendanceData.member
-        : Array.isArray(attendanceData) ? attendanceData : [];
-    const sessionsData = attendanceItems.length ? await loadSessions().catch(() => []) : [];
-    const sessionsById = new Map(sessionsData.map(session => [String(session.id), session]));
-    const parseAttendance = (items) => {
-        return items.map(item => {
-            const sessionId = item.session?.id ?? item.sessionId ?? item.session;
-            const session = sessionId != null ? sessionsById.get(String(sessionId)) : null;
-            const markedBy = session?.assignedStaff?.find(staff =>
-                String(staff.apiRef || '').endsWith('/users/792390')
-            )?.name || '';
-            const start = item.session?.startDateTime || session?.start || null;
-            return {
-                id: item.id || Math.random(),
-                activity: item.session?.activity?.name || item.session?.title || session?.activity || 'Activity',
-                colour: clipboardColour(item.session?.activity?.hexColour) || session?.colour || null,
-                start,
-                dateKey: start ? format(new Date(start), 'yyyy-MM-dd') : '',
-                cancelled: !!(item.session?.cancelled ?? session?.cancelled),
-                absent: !!item.absent,
-                explained: !!item.explained,
-                date: formatDay(start),
-                markedBy,
-                arrivalTime: session?.arrivalTime || formatArrivalTime(clipboardItemArrivalTime(item)),
-                status: item.absent ? (item.explained ? 'Explained' : 'Absent') : 'Present'
-            };
-        });
-    };
-    if (attendanceData && Array.isArray(attendanceData.member)) return parseAttendance(attendanceData.member);
-    if (Array.isArray(attendanceData)) return parseAttendance(attendanceData);
-    return [];
-};
-
-export const fetchStudentPreExplainedAbsences = (studentId) => 
-    fetchFromBackend(`/students/${studentId}/clipboard/pre-explained-absences?_itemsPerPage=100`)
-    .then(data => {
-        const parsePreExplained = (items) => {
-            return items.map(item => ({
-                id: item.id || Math.random(),
-                reason: item.reason || 'Absence',
-                startDate: formatDay(item.startDateTime),
-                endDate: formatDay(item.endDateTime),
-                startKey: item.startDateTime ? format(new Date(item.startDateTime), 'yyyy-MM-dd') : '',
-                endKey: item.endDateTime ? format(new Date(item.endDateTime), 'yyyy-MM-dd') : '',
-                status: item.isExplained ? 'Approved' : 'Pending'
-            }));
-        };
-        if (data && data.member && Array.isArray(data.member)) {
-            return parsePreExplained(data.member);
-        }
-        if (Array.isArray(data)) {
-            return parsePreExplained(data);
-        }
-        return [];
-    });
-
-export const fetchStudentClipboardSessions = async (studentId, options = {}) => {
-    const currentYear = options.year || new Date().getFullYear();
-    const lastYear = options.year ? currentYear : currentYear + 1;
-    const params = new URLSearchParams();
-    params.set('date[after]', options.startDate || `${options.year ? currentYear : 2000}-01-01`);
-    params.set('date[before]', options.endDate || `${lastYear}-12-31`);
-    const pageSize = Number(options.itemsPerPage) || 300;
-    params.set('_itemsPerPage', String(pageSize));
-    if (options.page) params.set('_page', String(options.page));
-    if (options.context) params.set('context', String(options.context));
-
-    const parseSessions = (items) => {
-        return items.map(item => {
-            const arrivalTime = formatArrivalTime(clipboardItemArrivalTime(item));
-            return {
-                id: item.id || Math.random(),
-                activity: item.activity?.name || item.title || 'Session',
-                title: item.title && item.title !== item.activity?.name ? item.title : '',
-                colour: clipboardColour(item.activity?.hexColour),
-                date: formatDay(item.startDateTime),
-                time: formatTimeRange(item.startDateTime, item.endDateTime),
-                start: item.startDateTime || null,
-                end: item.endDateTime || null,
-                location: item.location ? {
-                    name: item.location.name || '',
-                    address: item.location.address || '',
-                    latitude: item.location.latitude ?? null,
-                    longitude: item.location.longitude ?? null
-                } : null,
-                opponent: item.opponent?.name || (typeof item.opponent === 'string' ? item.opponent : ''),
-                teamIds: [
-                    ...(Array.isArray(item.teams) ? item.teams : []),
-                    ...(item.team ? [item.team] : [])
-                ].map(team => team?.team?.id || team?.id).filter(id => id != null).map(String),
-                rawTeams: [
-                    ...(Array.isArray(item.teams) ? item.teams : []),
-                    ...(item.team ? [item.team] : [])
-                ].map(team => ({ id: team?.team?.id || team?.id, name: team?.team?.name || team?.name || '' })),
-                teamMembers: Array.isArray(item.team?.members) ? item.team.members.map(member => member.student?.name || member.name || member.studentName).filter(Boolean) : [],
-                assignedStaff: (Array.isArray(item.assignedStaff) ? item.assignedStaff : item.assignedStaff ? [item.assignedStaff] : [])
-                    .map(member => ({
-                        name: clipboardStaffName(member),
-                        apiRef: member?.['@id'] || ''
-                    })).filter(member => member.name),
-                arrivalTime,
-                round: item.roundName || '',
-                notes: item.studentParentNotes || item.notes || '',
-                cancelled: !!item.cancelled,
-                result: item.scored ? {
-                    outcome: item.result || '',
-                    us: item.organisationScore ?? null,
-                    them: item.opponentScore ?? null
-                } : null
-            };
-        }).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
-    };
-
-    const extractItems = (data) => {
-        if (data && data.member && Array.isArray(data.member)) return data.member;
-        if (Array.isArray(data)) return data;
-        return [];
-    };
-
-    try {
-        const firstData = await fetchFromBackend(`/students/${studentId}/clipboard/sessions?${params.toString()}`);
-        const items = extractItems(firstData);
-
-        if (!options.page && items.length >= pageSize) {
-            const seenIds = new Set(items.map(item => item?.id).filter(id => id != null).map(String));
-            let pageNum = 1;
-            while (true) {
-                pageNum++;
-                params.set('_page', String(pageNum));
-                try {
-                    const nextPageData = await fetchFromBackend(`/students/${studentId}/clipboard/sessions?${params.toString()}`);
-                    const nextItems = extractItems(nextPageData);
-                    if (!nextItems.length) break;
-                    if (nextItems.every(item => item?.id != null && seenIds.has(String(item.id)))) break;
-                    items.push(...nextItems);
-                    nextItems.forEach(item => {
-                        if (item?.id != null) seenIds.add(String(item.id));
-                    });
-                    if (nextItems.length < pageSize) break;
-                } catch {
-                    break;
-                }
-            }
-        }
-
-        return parseSessions(items);
-    } catch (err) {
-        console.error('Failed to fetch clipboard sessions:', err);
-        throw err;
-    }
-};
-
-export const fetchStudentClipboardTeams = (studentId) => 
-    fetchFromBackend(`/students/${studentId}/clipboard/teams?_itemsPerPage=100`)
-    .then(data => {
-        const parseTeams = (items) => {
-            return items.map(item => ({
-                id: item.id || Math.random(),
-                teamId: item.team?.id || item.teamId || '',
-                name: item.team?.name || 'Team',
-                season: item.startDateTime ? String(new Date(item.startDateTime).getFullYear()) : '',
-                sportOrActivity: item.team?.activity?.name || '',
-                category: item.team?.category || ''
-            }));
-        };
-        if (data && data.member && Array.isArray(data.member)) {
-            return parseTeams(data.member);
-        }
-        if (Array.isArray(data)) {
-            return parseTeams(data);
-        }
-        return [];
-    });
-
-export const fetchClipboardTeamDetails = (teamId) =>
-    fetchFromBackend(`/clipboard/teams/${encodeURIComponent(teamId)}`).then(data => {
-        const team = data?.team || data;
-        const rawMembers = team?.members || team?.member || team?.students || [];
-        const members = (Array.isArray(rawMembers) ? rawMembers : []).map(entry => {
-            const student = entry.student || entry.user || entry;
-            return {
-                id: student.id || entry.id || '',
-                name: student.name || [student.givenName, student.familyName].filter(Boolean).join(' ') || student.displayName || ''
-            };
-        }).filter(member => member.name);
-        return { id: team?.id || teamId, name: team?.name || 'Team', members };
-    });
-
-export const fetchGlobalAwards = () =>
-    fetchFromBackend('/award-scheme/awards').then(data => normaliseList(data, normaliseAward));
-export const fetchGlobalHousePoints = async () => {
-    const thisYear = await fetchFromBackend(`/award-scheme/house-points?context=${new Date().getFullYear()}`)
-        .then(data => normaliseList(data, normaliseHouse))
-        .catch(() => []);
-    if (thisYear.length > 0) return thisYear;
-    return fetchFromBackend('/award-scheme/house-points').then(data => normaliseList(data, normaliseHouse));
-};
-export const fetchGlobalNominations = () =>
-    fetchFromBackend('/award-scheme/nominations').then(data => normaliseList(data, normaliseNomination));
-export const fetchGlobalPrizes = () =>
-    fetchFromBackend('/award-scheme/prizes').then(data => normaliseList(data, normalisePrize));
-export const fetchGlobalActivities = () => 
-    fetchFromBackend('/clipboard/activities')
-    .then(data => {
-        const parseActivities = (items) => {
-            return items.map(item => ({
-                id: item.id || Math.random(),
-                name: item.name || '',
-                department: item.department?.name || ''
-            }));
-        };
-        if (data && data.member && Array.isArray(data.member)) {
-            return parseActivities(data.member);
-        }
-        if (Array.isArray(data)) {
-            return parseActivities(data);
-        }
-        return [];
-    });
-
-export const fetchAssignments = () => fetchFromBackend('/assignments');
 
 export const saveUserPreferences = async (studentId, preferences) => {
     const token = await getValidAccessToken();

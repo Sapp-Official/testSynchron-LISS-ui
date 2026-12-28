@@ -270,7 +270,10 @@ const LandingPage = ({ authError, clearAuthError }) => {
               ) : (
                 <img src="/synchron-ring-warm-vector.svg" alt="" className="h-7 w-7 shrink-0 rounded-lg" />
               )}
-              <span className="whitespace-nowrap text-[17px] font-semibold tracking-tight">Synchron</span>
+              <span className="flex flex-col leading-none text-left">
+                <span className="whitespace-nowrap text-[17px] font-semibold tracking-tight">Synchron</span>
+                <span className="mt-1 text-[10px] font-medium tracking-wide">for schools</span>
+              </span>
               <StagingBadge />
             </button>
           </div>
@@ -280,7 +283,7 @@ const LandingPage = ({ authError, clearAuthError }) => {
           <div className="order-2 lg:order-1">
             <h1 data-words className="lp-type lp-h1">Synchron.</h1>
             <p className="lp-in lp-lead mt-5 lg:mt-7" style={{ '--at': 0.4 }}>
-              Timetable, notices, calendar, Clipboard and awards in one place, for your school.
+              Timetable and calendar in one place, for your school.
             </p>
             <div className="lp-in mt-7 lg:mt-9" style={{ '--at': 0.46 }}>
               <div className="relative inline-flex">

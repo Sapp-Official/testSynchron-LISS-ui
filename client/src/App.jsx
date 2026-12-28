@@ -14,15 +14,12 @@ import AppBackground, { readBackground, saveBackground, isValidBackgroundUrl, no
 import CanvasLinkSuggestions from './components/CanvasLinkSuggestions';
 import { getCustomSubjectColours, setCustomSubjectColoursMap } from './utils/timetable';
 import { applyCustomAccent, clearCustomAccent } from './utils/accentColor';
+import { listenForWord } from './components/moments/secret';
 
 const pageLoaders = {
     timetable: () => import('./components/Timetable'),
     transit: () => import('./components/TransitView'),
     calendar: () => import('./components/CalendarView'),
-    notices: () => import('./components/DailyNotices'),
-    awards: () => import('./components/AwardSchemeView'),
-    clipboard: () => import('./components/ClipboardView'),
-    attendance: () => import('./components/AttendanceView'),
     feedback: () => import('./components/FeedbackView'),
     canvasLinks: () => import('./components/CanvasLinksView'),
     buildNotes: () => import('./components/BuildNotesView'),
@@ -51,12 +48,8 @@ const lazyPage = (loader) => {
 const Timetable = lazyPage(pageLoaders.timetable);
 const TransitView = lazyPage(pageLoaders.transit);
 const CalendarView = lazyPage(pageLoaders.calendar);
-const DailyNotices = lazyPage(pageLoaders.notices);
 const AdminPanel = lazyPage(pageLoaders.admin);
 const LandingPage = lazyPage(() => import('./components/LandingPage'));
-const AwardSchemeView = lazyPage(pageLoaders.awards);
-const ClipboardView = lazyPage(pageLoaders.clipboard);
-const AttendanceView = lazyPage(pageLoaders.attendance);
 const FeedbackView = lazyPage(pageLoaders.feedback);
 const CanvasLinksView = lazyPage(pageLoaders.canvasLinks);
 const SubjectColoursView = lazyPage(pageLoaders.subjectColours);
@@ -111,23 +104,6 @@ const clearStagingAuthSession = () => {
         .forEach(key => localStorage.removeItem(key));
 };
 
-const weekendClipboardDay = (schoolDay, sessions = []) => {
-    const schoolKey = format(schoolDay, 'yyyy-MM-dd');
-    const todayKey = format(new Date(), 'yyyy-MM-dd');
-    const now = Date.now();
-    let best = null;
-    for (const s of sessions) {
-        if (s.cancelled || !s.start) continue;
-        const start = new Date(s.start);
-        if (new Date(s.end || s.start).getTime() <= now) continue;
-        const dow = start.getDay();
-        if (dow !== 0 && dow !== 6) continue;
-        const key = format(start, 'yyyy-MM-dd');
-        if (key >= todayKey && key < schoolKey && (!best || key < best)) best = key;
-    }
-    return best ? new Date(`${best}T00:00`) : schoolDay;
-};
-
 /** Hands back the old object when nothing in it has changed, so nothing depending on it runs again. */
 const keepIfSame = (prev, next) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
 
@@ -143,7 +119,6 @@ import {
     fetchDayTimetable,
     fetchDayTimetableRange,
     peekDayTimetable,
-    fetchDailyNews,
     fetchUserInfo,
     isAuthenticated,
     exchangeToken,
@@ -162,9 +137,9 @@ import {
     peekNextSchoolDay,
     onCachedDataChange
 } from './services/api';
-import { clipboardSessionsKey, loadMonthEvents, calendarPage, termsPage, closureLabel, loadClipboardSessions as loadCachedClipboardSessions, peekClipboardSessions } from './services/pageData';
+import { loadMonthEvents, calendarPage, termsPage, closureLabel } from './services/pageData';
 import { amendSaved, isSaved, loadCached, loadSaved, onCheckAgain, peekCached, useCachedLoad } from './utils/pageCache';
-import { FEW_HOURS, SCHOOL_HOURS, UPDATES, timetableAge } from './utils/freshness';
+import { SCHOOL_HOURS, UPDATES, timetableAge } from './utils/freshness';
 import { registerUser, fetchDeletionRequests, fetchAdminCanvasLinks, fetchAdminFeedback } from './services/adminApi';
 import { format, addDays, isSameDay } from 'date-fns';
 import { ChevronLeft, ChevronRight, Info, AlertTriangle, XCircle, AlertOctagon, AlertCircle } from 'lucide-react';
@@ -173,6 +148,7 @@ import { NotificationsContext } from './context/NotificationsContext';
 import { isV2Complete, isV2Day, weekLetter } from './utils/timetable';
 
 function App() {
+    useEffect(() => listenForWord(), []);
     const [theme, setTheme] = useState(localStorage.getItem('theme') || 'light');
     const [uiLook, setUiLook] = useState(() => {
         const look = normalizeUiLook(localStorage.getItem('look'));
@@ -181,8 +157,7 @@ function App() {
     });
     const [currentView, setCurrentView] = useState('home');
     const [startDay] = useState(() => peekNextSchoolDay());
-    const [initialClipboardSessions] = useState(() => peekClipboardSessions(cachedStudentId()) || []);
-    const [initialDay] = useState(() => weekendClipboardDay(startDay || new Date(), initialClipboardSessions));
+    const [initialDay] = useState(() => startDay || new Date());
     const [viewDate, setViewDate] = useState(initialDay);
     const userSelectedViewDate = useRef(false);
     const setViewDateFromUser = (nextDate) => {
@@ -231,7 +206,6 @@ function App() {
     const [ambientLight, setAmbientLight] = useState(() => localStorage.getItem('ambient_light') !== 'off');
     const ambientOn = uiLook !== 'paper' && ambientLight;
     const [background, setBackground] = useState(readBackground);
-    const [showClipboardEvents, setShowClipboardEvents] = useState(() => localStorage.getItem('show_clipboard_events') !== 'false');
     const [canvasLinksEnabled, setCanvasLinksEnabled] = useState(() => localStorage.getItem('canvas_links_enabled') !== 'false');
     const [buildNotes, setBuildNotes] = useState(() => {
         try {
@@ -270,7 +244,6 @@ function App() {
             return null;
         }
     });
-    const { data: notices = null } = useCachedLoad(sessionFor ? `notices:v1:${sessionFor}` : null, () => fetchDailyNews(), FEW_HOURS);
     const [loading, setLoading] = useState(() => {
         try {
             const isAuthCallback = /[?&](code|error)=/.test(window.location.search);
@@ -284,7 +257,6 @@ function App() {
     const [authInProgress, setAuthInProgress] = useState(false);
     const [tokenScopeOutdated, setTokenScopeOutdated] = useState(false);
     const [reauthRequired, setReauthRequired] = useState(false);
-    const [clipboardSessions, setClipboardSessions] = useState(() => peekClipboardSessions(user?.studentId) || []);
 
     const [isOffline, setIsOffline] = useState(!navigator.onLine);
     const [usingCachedData, setUsingCachedData] = useState(false);
@@ -670,7 +642,6 @@ function App() {
                 colorTheme,
                 customAccent,
                 ambientLight,
-                showClipboardEvents,
                 canvasLinksEnabled,
                 uiLook,
                 backgroundImage: background.image,
@@ -781,11 +752,6 @@ function App() {
     }, [background]);
 
     useEffect(() => {
-        localStorage.setItem('show_clipboard_events', showClipboardEvents ? 'true' : 'false');
-        savePreferences();
-    }, [showClipboardEvents]);
-
-    useEffect(() => {
         localStorage.setItem('canvas_links_enabled', canvasLinksEnabled ? 'true' : 'false');
         savePreferences();
     }, [canvasLinksEnabled]);
@@ -873,10 +839,6 @@ function App() {
                 dim: prefs.backgroundDim !== undefined ? prefs.backgroundDim !== false : prev.dim,
                 wash: prefs.backgroundWash !== undefined ? normalizeBackgroundWash(prefs.backgroundWash) : prev.wash
             }));
-        }
-        if (prefs.showClipboardEvents !== undefined) {
-            setShowClipboardEvents(prefs.showClipboardEvents);
-            localStorage.setItem('show_clipboard_events', prefs.showClipboardEvents ? 'true' : 'false');
         }
         if (prefs.canvasLinksEnabled !== undefined) {
             setCanvasLinksEnabled(prefs.canvasLinksEnabled);
@@ -1062,25 +1024,12 @@ function App() {
         const provisionalDay = startDay || new Date();
         (async () => {
             try {
-                const sessionsPromise = showClipboardEvents && user.studentId
-                    ? loadClipboardSessions()
-                    : Promise.resolve(initialClipboardSessions);
                 const { date } = await fetchNextSchoolDay();
-                const openDay = weekendClipboardDay(date, initialClipboardSessions);
+                const openDay = new Date(`${format(date, 'yyyy-MM-dd')}T00:00`);
                 setDefaultDate(openDay);
                 setViewDate(current => (
                     !userSelectedViewDate.current && isSameDay(current, provisionalDay)
                         ? openDay
-                        : current
-                ));
-
-                const sessions = await sessionsPromise;
-                const updatedOpenDay = weekendClipboardDay(date, sessions);
-                if (isSameDay(updatedOpenDay, openDay)) return;
-                setDefaultDate(updatedOpenDay);
-                setViewDate(current => (
-                    !userSelectedViewDate.current && isSameDay(current, openDay)
-                        ? updatedOpenDay
                         : current
                 ));
             } catch (err) {
@@ -1189,69 +1138,6 @@ function App() {
         return () => clearTimeout(id);
     }, [user?.role, !!user]);
 
-    const clipboardSessionsRequest = useRef({ id: null, promise: null });
-    const loadClipboardSessions = () => {
-        const id = sessionFor;
-        if (!id) return Promise.resolve(clipboardSessions);
-        if (clipboardSessionsRequest.current.id !== id) {
-            clipboardSessionsRequest.current = {
-                id,
-                promise: loadCachedClipboardSessions(id)
-                    .then(sessions => {
-                        setClipboardSessions(sessions || []);
-                        return sessions || [];
-                    })
-                    .catch(err => {
-                        console.error("Failed to load Clipboard sessions:", err);
-                        clipboardSessionsRequest.current = { id: null, promise: null };
-                        return clipboardSessions;
-                    })
-            };
-        }
-        return clipboardSessionsRequest.current.promise;
-    };
-    useEffect(() => {
-        if (!sessionFor || !showClipboardEvents) return;
-        const cached = peekClipboardSessions(sessionFor);
-        if (cached) setClipboardSessions(cached);
-        loadClipboardSessions();
-        return onCheckAgain(() => {
-            if (isSaved(clipboardSessionsKey(sessionFor), FEW_HOURS)) return;
-            clipboardSessionsRequest.current = { id: null, promise: null };
-            loadClipboardSessions();
-        });
-    }, [sessionFor, showClipboardEvents]);
-
-    useEffect(() => {
-        if (!user?.studentId || !showClipboardEvents) return;
-        const now = new Date();
-        const dow = now.getDay();
-        if ((dow !== 0 && dow !== 6) || !isSameDay(viewDate, now)) return;
-        const todays = clipboardSessions.filter(s => !s.cancelled && s.start && isSameDay(new Date(s.start), now));
-        if (todays.length === 0) return;
-
-        const advance = () => {
-            const at = new Date();
-            const stillToday = clipboardSessions.filter(s => !s.cancelled && s.start && isSameDay(new Date(s.start), at));
-            if (stillToday.length === 0 || !stillToday.every(s => new Date(s.end || s.start) < at)) return;
-            const nextSessionDay = clipboardSessions
-                .filter(s => !s.cancelled && s.start && new Date(s.start) > at)
-                .map(s => format(new Date(s.start), 'yyyy-MM-dd'))[0];
-            fetchNextSchoolDay()
-                .then(({ date }) => {
-                    const schoolKey = format(date, 'yyyy-MM-dd');
-                    const targetKey = nextSessionDay && nextSessionDay < schoolKey ? nextSessionDay : schoolKey;
-                    setViewDate(current => (isSameDay(current, at) ? new Date(`${targetKey}T00:00`) : current));
-                })
-                .catch(() => {});
-        };
-
-        const lastEnd = Math.max(...todays.map(s => new Date(s.end || s.start).getTime()));
-        if (lastEnd <= now.getTime()) return;
-        const timer = setTimeout(advance, lastEnd - now.getTime() + 1000);
-        return () => clearTimeout(timer);
-    }, [user?.studentId, showClipboardEvents, clipboardSessions, viewDate]);
-
     const viewKey = format(viewDate, 'yyyy-MM-dd');
     const candidateTimetable = peekDayTimetable(viewKey) || (timetableKey === viewKey ? timetable : null);
     const dayTimetable = (!candidateTimetable?.date || candidateTimetable.date === viewKey)
@@ -1293,8 +1179,7 @@ function App() {
     const resetToday = async () => {
         try {
             const { date } = await fetchNextSchoolDay();
-            const sessions = showClipboardEvents && user?.studentId ? await loadClipboardSessions() : [];
-            setViewDateFromUser(weekendClipboardDay(date, sessions));
+            setViewDateFromUser(new Date(`${format(date, 'yyyy-MM-dd')}T00:00`));
         } catch {
             setViewDateFromUser(defaultDate || new Date());
         }
@@ -1477,7 +1362,6 @@ function App() {
                                     isCycle={timetableViewMode === 'cycle'}
                                     viewMode={timetableViewMode}
                                     onViewModeChange={setTimetableViewMode}
-                                    clipboardSessions={showClipboardEvents ? clipboardSessions : []}
                                     currentWeek={currentWeekLetter}
                                     isPipOpen={isPipOpen}
                                     canPopout={canPopout}
@@ -1611,7 +1495,6 @@ function App() {
                                         completeTimetable={completeTimetable}
                                         railTimetable={railTimetable}
                                         viewMode={timetableViewMode}
-                                        clipboardSessions={showClipboardEvents ? clipboardSessions : []}
                                         date={viewDate}
                                         calendarEvents={calendarEvents}
                                         currentWeek={currentWeekLetter}
@@ -1622,16 +1505,6 @@ function App() {
                             {currentView === 'calendar' && <CalendarView user={user} />}
 
                             {currentView === 'transit' && user?.role === 'Admin' && <TransitView />}
-
-                            {currentView === 'notices' && (
-                                <DailyNotices notices={notices} user={user} />
-                            )}
-
-                            {currentView === 'awards' && <AwardSchemeView user={user} theme={theme} />}
-
-                            {currentView === 'clipboard' && <ClipboardView user={user} />}
-
-                            {currentView === 'attendance' && <AttendanceView user={user} />}
 
 
                             {currentView === 'feedback' && (
@@ -1670,8 +1543,6 @@ function App() {
                                     setColorTheme={setColorTheme}
                                     customAccent={customAccent}
                                     setCustomAccent={setCustomAccent}
-                                    showClipboardEvents={showClipboardEvents}
-                                    setShowClipboardEvents={setShowClipboardEvents}
                                     canvasLinksEnabled={canvasLinksEnabled}
                                     setCanvasLinksEnabled={setCanvasLinksEnabled}
                                     uiLook={uiLook}
@@ -1722,7 +1593,6 @@ function App() {
                     pipWindow={pipWindow}
                     railTimetable={railTimetable}
                     timetableData={dayTimetable}
-                    clipboardSessions={showClipboardEvents ? clipboardSessions : []}
                     onClose={closePip}
                 />
             )}

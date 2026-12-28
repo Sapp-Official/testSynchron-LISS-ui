@@ -6,7 +6,7 @@ import { format, addDays, parseISO } from 'date-fns';
 import { buildDaySlots, subjectInk, formatTime12Hour, weekLetter } from '../utils/timetable';
 import { openPipWindow, renderPipTimer } from '../utils/pipTimer';
 import { useCanvasLinks } from '../context/CanvasLinksContext';
-import { fetchDayTimetable, fetchStudentAttendanceScanIn, fetchStudentEnrolments, peekDayTimetable } from '../services/api';
+import { fetchDayTimetable, fetchStudentEnrolments, peekDayTimetable } from '../services/api';
 import { termsPage, monthEventsPage, isNearTermEnd, isLastSchoolDayBeforeHolidays } from '../services/pageData';
 import { haptic } from '../utils/haptics';
 import HapticOverlay from './HapticOverlay';
@@ -15,6 +15,10 @@ import { useDialSlot } from './ambient/dialSlot';
 import MidnightMoon from './moments/MidnightMoon';
 import StillSame from './moments/StillSame';
 import { dropDigits, measureCountdown } from './moments/dropDigits';
+import { Pi } from './moments/Pi';
+import { isPiTime, inMaths } from './moments/when';
+import { Pet } from './pet/Pet';
+import { usePetPrefs } from '../utils/petPrefs';
 import { hasNoteFlowHighlightAnimationPlayed, markNoteFlowHighlightAnimationPlayed } from './study/noteflow';
 
 const getMinutes = (timeStr) => {
@@ -38,15 +42,6 @@ const sydneyClock = (date) => {
     return Object.fromEntries(parts.map(({ type, value }) => [type, Number(value)]));
 };
 
-/** Least time between asking whether you've scanned in, in the hour before school. */
-const SCAN_GAP = 5 * 60 * 1000;
-
-const addDaysToKey = (dateKey, amount) => {
-    const [year, month, day] = dateKey.split('-').map(Number);
-    const date = new Date(Date.UTC(year, month - 1, day + amount));
-    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
-};
-
 const getGreeting = (hour) => {
     if (hour < 5) return 'Good night';
     if (hour < 12) return 'Good morning';
@@ -66,36 +61,6 @@ const formatDuration = (mins) => {
     return hrs > 0 ? `${hrs}h ${total % 60}m` : `${total}m`;
 };
 
-const getScanTime = (record) => {
-    const value = record && typeof record === 'object'
-        ? record.timestamp || record.scanInDateTime || record.scannedAt || record.scanInAt || record.dateTime || record.time
-        : null;
-    if (!value) return null;
-    const raw = String(value);
-    const date = /^\d{1,2}:\d{2}(:\d{2})?$/.test(raw)
-        ? new Date(`1970-01-01T${raw}`)
-        : new Date(raw);
-    return Number.isNaN(date.getTime()) ? null : format(date, 'h:mm a');
-};
-
-const SCAN_STATUS_CACHE_KEY = 'attendance_scan_status';
-const readScanStatusCache = (studentId, date) => {
-    try {
-        const cached = JSON.parse(localStorage.getItem(SCAN_STATUS_CACHE_KEY) || 'null');
-        return cached?.studentId === studentId && cached?.date === date
-            && ['scanned', 'not-scanned'].includes(cached?.state) ? cached : null;
-    } catch {
-        return null;
-    }
-};
-
-const saveScanStatusCache = (studentId, status) => {
-    if (!['scanned', 'not-scanned'].includes(status.state)) return;
-    try {
-        localStorage.setItem(SCAN_STATUS_CACHE_KEY, JSON.stringify({ studentId, ...status }));
-    } catch {}
-};
-
 const formatCountdown = (mins) => {
     const totalSeconds = Math.max(0, Math.round(mins * 60));
     const hrs = Math.floor(totalSeconds / 3600);
@@ -107,37 +72,6 @@ const formatCountdown = (mins) => {
 const buildSlots = (timetableData) => buildDaySlots(timetableData);
 
 const isClass = (slot) => !slot.isBreak && slot.period.title && slot.period.title !== 'Free Period';
-
-const buildClipboardSlots = (sessions, dayKey) => {
-    if (!sessions || !dayKey) return [];
-    return sessions
-        .filter(session => {
-            if (!session.start || !session.end || session.cancelled) return false;
-            const sessionDate = format(parseISO(session.start), 'yyyy-MM-dd');
-            return sessionDate === dayKey;
-        })
-        .map(session => {
-            const startDate = parseISO(session.start);
-            const endDate = parseISO(session.end);
-            const startMin = startDate.getHours() * 60 + startDate.getMinutes();
-            const endMin = endDate.getHours() * 60 + endDate.getMinutes();
-            return {
-                bellId: 'EC',
-                bell: { time: session.start.split('T')[1]?.substring(0, 5), endTime: session.end.split('T')[1]?.substring(0, 5) },
-                period: {
-                    title: session.title || session.activity,
-                    fullTitle: session.title || session.activity,
-                    room: session.location?.name || null,
-                    isExtracurricular: true
-                },
-                isBreak: false,
-                startMin,
-                endMin,
-                isExtracurricular: true
-            };
-        })
-        .sort((a, b) => a.startMin - b.startMin);
-};
 
 const ViewModeToggle = ({ viewMode, onViewModeChange }) => {
     const tabsRef = useRef({});
@@ -292,11 +226,15 @@ const RollingText = ({ text }) => (
     </span>
 );
 
-const Countdown = ({ mins, caption, inPip = false }) => (
+const Countdown = ({ mins, caption, inPip = false, pi = false }) => (
     <div className={`flex items-baseline ${inPip ? 'gap-2' : 'gap-1.5 sm:gap-2'}`}>
         <span data-countdown={inPip ? undefined : ''} className={`${inPip ? 'text-[30px]' : 'text-[24px] sm:text-[30px]'} leading-none font-medium tracking-tight tabular-nums text-zinc-900 dark:text-white`}>
-            <span className="sr-only">{formatCountdown(mins)}</span>
-            <span aria-hidden><RollingText text={formatCountdown(mins)} /></span>
+            {pi ? <Pi /> : (
+                <>
+                    <span className="sr-only">{formatCountdown(mins)}</span>
+                    <span aria-hidden><RollingText text={formatCountdown(mins)} /></span>
+                </>
+            )}
         </span>
         {caption && <span className={`${inPip ? 'text-[13px]' : 'text-xs sm:text-[13px]'} text-zinc-500`}>{caption}</span>}
     </div>
@@ -340,8 +278,8 @@ const countdownCaption = (slot, inTransition = false) => {
 };
 
 /** What's on right now, how long it has left and what follows. Null when there's nothing to count down to. */
-const describeNow = ({ slots, nowMin, isLive, clipboardSessions, dayKey }) => {
-    const allSlots = [...slots, ...buildClipboardSlots(clipboardSessions, dayKey)].sort((a, b) => a.startMin - b.startMin);
+const describeNow = ({ slots, nowMin, isLive }) => {
+    const allSlots = [...slots].sort((a, b) => a.startMin - b.startMin);
     if (allSlots.length === 0) return null;
 
     const dayStart = allSlots[0].startMin;
@@ -402,6 +340,7 @@ const describeNow = ({ slots, nowMin, isLive, clipboardSessions, dayKey }) => {
 const NowCard = ({ canPopout = false, onOpenPip, inPip = false, ...day }) => {
     const now = describeNow(day);
     if (!now) return null;
+    const pi = Boolean(day.pi);
 
     const popoutButton = canPopout && !inPip && onOpenPip ? <PipPopoutButton onClick={onOpenPip} /> : null;
     const thenLine = <ThenLine slot={now.next} prefix={now.prefix} inPip={inPip} />;
@@ -417,7 +356,7 @@ const NowCard = ({ canPopout = false, onOpenPip, inPip = false, ...day }) => {
                     />
                     {popoutButton}
                 </div>
-                <div className="mt-2"><Countdown mins={now.left} caption={now.caption} inPip={inPip} /></div>
+                <div className="mt-2"><Countdown mins={now.left} caption={now.caption} inPip={inPip} pi={pi} /></div>
                 <Progress value={now.progress} colour={now.period.colour} inPip={inPip} />
                 {thenLine}
             </RailCard>
@@ -437,7 +376,7 @@ const NowCard = ({ canPopout = false, onOpenPip, inPip = false, ...day }) => {
     return (
         <RailCard phase={now.phase} inPip={inPip}>
             <RailLabel aside={aside} inPip={inPip}>{now.label}</RailLabel>
-            <Countdown mins={now.left} caption={now.caption} inPip={inPip} />
+            <Countdown mins={now.left} caption={now.caption} inPip={inPip} pi={pi} />
             {now.progress != null && <Progress value={now.progress} inPip={inPip} />}
             {thenLine}
         </RailCard>
@@ -451,6 +390,7 @@ const NowCard = ({ canPopout = false, onOpenPip, inPip = false, ...day }) => {
 const NowDial = ({ canPopout = false, onOpenPip, ...day }) => {
     const slotRef = useDialSlot();
     const now = describeNow(day);
+    const pi = Boolean(day.pi);
     // The seconds are there if you want them, but they're quiet, and nothing here rolls. Only the ring moves.
     const [, minutes, seconds] = now ? formatCountdown(now.left).match(/^(.*)(:\d\d)$/) : [];
 
@@ -470,8 +410,12 @@ const NowDial = ({ canPopout = false, onOpenPip, ...day }) => {
                             <div className="now-dial__title text-[15px] font-medium leading-snug text-zinc-900 dark:text-white">{now.label}</div>
                         )}
                         <div data-countdown className="now-dial__count font-semibold leading-none tabular-nums text-zinc-900 dark:text-white">
-                            <span className="sr-only">{formatCountdown(now.left)}</span>
-                            <span aria-hidden>{minutes}<span className="now-dial__seconds">{seconds}</span></span>
+                            {pi && now.period ? <Pi /> : (
+                                <>
+                                    <span className="sr-only">{formatCountdown(now.left)}</span>
+                                    <span aria-hidden>{minutes}<span className="now-dial__seconds">{seconds}</span></span>
+                                </>
+                            )}
                         </div>
                         {now.caption && <div className="text-[13px] leading-snug text-zinc-500 dark:text-zinc-400">{now.caption}</div>}
                     </div>
@@ -483,7 +427,7 @@ const NowDial = ({ canPopout = false, onOpenPip, ...day }) => {
     );
 };
 
-export const NowCardPipHost = ({ pipWindow, railTimetable, timetableData, clipboardSessions = [], onClose }) => {
+export const NowCardPipHost = ({ pipWindow, railTimetable, timetableData, onClose }) => {
     const [now, setNow] = useState(() => new Date());
 
     useEffect(() => {
@@ -499,8 +443,7 @@ export const NowCardPipHost = ({ pipWindow, railTimetable, timetableData, clipbo
     const clock = sydneyClock(now);
     const nowMin = clock.hour * 60 + clock.minute + clock.second / 60;
 
-    const clipboardSlots = buildClipboardSlots(clipboardSessions, dayKey);
-    const allSlots = [...slots, ...clipboardSlots].sort((a, b) => a.startMin - b.startMin);
+    const allSlots = [...slots].sort((a, b) => a.startMin - b.startMin);
     const dayEnd = allSlots.length ? allSlots[allSlots.length - 1].endMin : -Infinity;
     const shouldShow = isLive && allSlots.length > 0 && nowMin < dayEnd;
 
@@ -518,7 +461,6 @@ export const NowCardPipHost = ({ pipWindow, railTimetable, timetableData, clipbo
                 slots={slots}
                 nowMin={nowMin}
                 isLive={isLive}
-                clipboardSessions={clipboardSessions}
                 dayKey={dayKey}
                 inPip
             />
@@ -527,16 +469,12 @@ export const NowCardPipHost = ({ pipWindow, railTimetable, timetableData, clipbo
     );
 };
 
-const Home = ({ user, timetableData, railTimetable, viewDate, isCycle, viewMode = 'daily', onViewModeChange, clipboardSessions = [], currentWeek, dayNav, isPipOpen = false, canPopout = false, onOpenPip, dial = false, healthy = true, children }) => {
+const Home = ({ user, timetableData, railTimetable, viewDate, isCycle, viewMode = 'daily', onViewModeChange, currentWeek, dayNav, isPipOpen = false, canPopout = false, onOpenPip, dial = false, healthy = true, children }) => {
     const [animateGreeting] = useState(() => !hasNoteFlowHighlightAnimationPlayed());
     useEffect(() => { if (animateGreeting) markNoteFlowHighlightAnimationPlayed(); }, [animateGreeting]);
+    const { enabled: petOn, kind: petKind, name: petName } = usePetPrefs();
     const [now, setNow] = useState(new Date());
     const [birthDate, setBirthDate] = useState(null);
-    const [scanIn, setScanIn] = useState(() => {
-        const date = sydneyDateKey(new Date());
-        return readScanStatusCache(user?.studentId, date) || { date: null, state: 'loading' };
-    });
-    const [nextDayScanIn, setNextDayScanIn] = useState({ date: null, state: 'loading' });
     const [todayTimetable, setTodayTimetable] = useState(() => peekDayTimetable(sydneyDateKey(new Date())));
 
     useEffect(() => {
@@ -597,116 +535,14 @@ const Home = ({ user, timetableData, railTimetable, viewDate, isCycle, viewMode 
     const afterSchool = hasTodaySchedule && nowMin >= schoolEndMin;
     const weekday = new Date(`${todayKey}T00:00:00Z`).getUTCDay();
     const isSchoolDay = weekday !== 0 && weekday !== 6 && hasTodaySchedule;
-    useEffect(() => {
-        if (!user?.studentId || !isSchoolDay || !hasTodaySchedule) {
-            setScanIn({ date: todayKey, state: 'unknown' });
-            return;
-        }
-        const cachedStatus = readScanStatusCache(user.studentId, todayKey);
-        if (cachedStatus?.state === 'scanned') {
-            setScanIn(cachedStatus);
-            return;
-        }
-        let active = true;
-        let scanned = false;
-        let timer;
-        let askedAt = 0;
-        const scheduleInitialCheck = () => {
-            clearTimeout(timer);
-            const current = sydneyClock(new Date());
-            const currentMin = current.hour * 60 + current.minute;
-            if (currentMin < 6 * 60) {
-                timer = setTimeout(poll, (6 * 60 - currentMin) * 60000);
-            } else {
-                poll();
-            }
-        };
-        const poll = async () => {
-            const current = sydneyClock(new Date());
-            const currentMin = current.hour * 60 + current.minute;
-            if (!active || scanned || document.visibilityState === 'hidden' || currentMin >= schoolEndMin) return;
-            const wait = askedAt + SCAN_GAP - Date.now();
-            if (wait > 0) {
-                timer = setTimeout(poll, wait);
-                return;
-            }
-            askedAt = Date.now();
-            try {
-                const record = await fetchStudentAttendanceScanIn(user.studentId, todayKey);
-                if (!active) return;
-                if (record) {
-                    scanned = true;
-                    const nextStatus = { date: todayKey, state: 'scanned', time: getScanTime(record) };
-                    setScanIn(nextStatus);
-                    saveScanStatusCache(user.studentId, nextStatus);
-                    return;
-                }
-                const nextStatus = { date: todayKey, state: 'not-scanned' };
-                setScanIn(nextStatus);
-                saveScanStatusCache(user.studentId, nextStatus);
-            } catch {
-                if (!active) return;
-                setScanIn({ date: todayKey, state: 'unknown' });
-            }
-            if (!active || scanned || document.visibilityState === 'hidden') return;
-            const minutesUntilStart = schoolStartMin - currentMin;
-            const delay = currentMin >= 8 * 60 && minutesUntilStart > 0 ? SCAN_GAP : 1800000;
-            const untilEnd = Math.max(0, (schoolEndMin - currentMin) * 60000);
-            if (untilEnd > 0) timer = setTimeout(poll, Math.min(delay, untilEnd));
-        };
-        if (!cachedStatus) setScanIn({ date: todayKey, state: 'loading' });
-        const onVisibilityChange = () => {
-            if (document.visibilityState === 'hidden') clearTimeout(timer);
-            else scheduleInitialCheck();
-        };
-        document.addEventListener('visibilitychange', onVisibilityChange);
-        scheduleInitialCheck();
-        return () => {
-            active = false;
-            clearTimeout(timer);
-            document.removeEventListener('visibilitychange', onVisibilityChange);
-        };
-    }, [user?.studentId, todayKey, isSchoolDay, hasTodaySchedule, schoolStartMin, schoolEndMin]);
-
-    useEffect(() => {
-        if (!user?.studentId || !afterSchool) return;
-        const nextDateKey = addDaysToKey(todayKey, 1);
-        const cached = readScanStatusCache(user.studentId, nextDateKey);
-        setNextDayScanIn(cached || { date: nextDateKey, state: 'loading' });
-        let active = true;
-        (async () => {
-            try {
-                const timetable = await fetchDayTimetable(nextDateKey);
-                if (timetable?.date !== nextDateKey || buildSlots(timetable).length === 0) {
-                    if (active) setNextDayScanIn({ date: nextDateKey, state: 'unknown' });
-                    return;
-                }
-                if (active && !cached) setNextDayScanIn({ date: nextDateKey, state: 'not-scanned' });
-                const record = await fetchStudentAttendanceScanIn(user.studentId, nextDateKey);
-                if (!active) return;
-                const status = record
-                    ? { date: nextDateKey, state: 'scanned', time: getScanTime(record) }
-                    : { date: nextDateKey, state: 'not-scanned' };
-                setNextDayScanIn(status);
-                saveScanStatusCache(user.studentId, status);
-            } catch {
-                if (active) setNextDayScanIn({ date: nextDateKey, state: 'unknown' });
-            }
-        })();
-        return () => { active = false; };
-    }, [user?.studentId, todayKey, afterSchool]);
-
     const dayKey = day?.date || (viewDate ? format(viewDate, 'yyyy-MM-dd') : todayKey);
     const isLive = dayKey === todayKey;
     const classCount = slots.filter(isClass).length;
 
     const firstClass = slots.find(isClass);
-    const clipboardSlots = buildClipboardSlots(clipboardSessions, dayKey);
-    const hasExtracurriculars = clipboardSlots.length > 0;
-    const dayStart = [slots[0]?.startMin, clipboardSlots[0]?.startMin].filter(n => n != null).reduce((a, b) => Math.min(a, b), Infinity);
+    const dayStart = slots[0]?.startMin ?? Infinity;
     const dayEnd = slots.length ? slots[slots.length - 1].endMin : -Infinity;
-    const extendedDayEnd = hasExtracurriculars ? Math.max(dayEnd, clipboardSlots[clipboardSlots.length - 1].endMin) : dayEnd;
-    const railHours = isLive && (classCount > 0 || hasExtracurriculars) && nowMin >= dayStart - 120 && nowMin < extendedDayEnd;
+    const railHours = isLive && classCount > 0 && nowMin >= dayStart - 120 && nowMin < dayEnd;
     const showRail = !isCycle && railHours && !isPipOpen;
 
     const resolvedCurrentWeek = currentWeek
@@ -721,34 +557,6 @@ const Home = ({ user, timetableData, railTimetable, viewDate, isCycle, viewMode 
             }
         })();
 
-    const NowPanel = dial ? NowDial : NowCard;
-    const rail = showRail && (
-        <NowPanel
-            slots={slots}
-            nowMin={nowMin}
-            isLive={isLive}
-            clipboardSessions={clipboardSessions}
-            dayKey={dayKey}
-            canPopout={canPopout}
-            onOpenPip={onOpenPip}
-        />
-    );
-    const nextDayKey = addDaysToKey(todayKey, 1);
-    const shownScanIn = afterSchool ? nextDayScanIn : scanIn;
-    const shownScanDate = afterSchool ? nextDayKey : todayKey;
-    const showScanPill = !afterSchool && isSchoolDay
-        && shownScanIn.date === shownScanDate
-        && ['scanned', 'not-scanned'].includes(shownScanIn.state);
-    const scanUrgent = !afterSchool && shownScanIn.state === 'not-scanned'
-        && nowMin >= schoolStartMin - 10;
-    const scanPillTone = shownScanIn.state === 'scanned'
-        ? 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300'
-        : scanUrgent
-            ? 'bg-red-500/10 text-red-700 dark:bg-red-400/10 dark:text-red-300'
-            : 'bg-amber-500/10 text-amber-700 dark:bg-amber-400/10 dark:text-amber-300';
-    const scanDotTone = shownScanIn.state === 'scanned'
-        ? 'bg-emerald-500'
-        : scanUrgent ? 'bg-red-500' : 'bg-amber-500';
     const isBirthday = isBirthdayOn(birthDate, todayKey);
     const isLastDayOfTerm = useMemo(() => (
         nearTermEnd && isLastSchoolDayBeforeHolidays(todayDate, terms, todayEvents)
@@ -777,7 +585,42 @@ const Home = ({ user, timetableData, railTimetable, viewDate, isCycle, viewMode 
     };
     const greeting = night ? night.word : weekday === 5 && afterSchool ? 'Enjoy the weekend' : getGreeting(now.getHours());
 
-    const onNow = describeNow({ slots, nowMin, isLive, clipboardSessions, dayKey });
+    const onNow = describeNow({ slots, nowMin, isLive });
+    const currentSlot = slots.find(s => nowMin >= s.startMin && nowMin < s.endMin && isClass(s));
+    const subjectInNow = currentSlot ? subjectName(currentSlot.period) : (onNow?.period ? subjectName(onNow.period) : '');
+    // In Maths, at 3:14 and fifteen seconds, the countdown is pi.
+    const piNow = isPiTime(nowMin) && inMaths(subjectInNow) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const phase = onNow?.phase || '';
+    const petState = !isLive ? 'off'
+        : phase === 'before-school' ? 'before'
+            : phase.startsWith('class') || phase.startsWith('extracurricular') ? 'class'
+                : phase === 'between' ? 'gap'
+                    : phase.startsWith('break') ? 'break'
+                        : 'after';
+    const petView = {
+        state: petState,
+        now: { date: todayKey, minutes: nowMin },
+        today: { date: todayKey, status: hasTodaySchedule ? 'school' : 'off', slots },
+        blocks: slots.map(s => ({ start: s.startMin, end: s.endMin, kind: s.isBreak ? 'break' : 'class', label: slotTitle(s.period), subject: { name: subjectName(s.period) } })),
+        known: true,
+        live: isLive && hasTodaySchedule,
+        firstDay: false,
+        lastDay: isLastDayOfTerm,
+        ring: { kind: 'rest', bell: dayEnd },
+        focus: { above: subjectInNow }
+    };
+    const NowPanel = dial ? NowDial : NowCard;
+    const rail = showRail && (
+        <NowPanel
+            slots={slots}
+            nowMin={nowMin}
+            isLive={isLive}
+            dayKey={dayKey}
+            canPopout={canPopout}
+            onOpenPip={onOpenPip}
+            pi={piNow}
+        />
+    );
     const dayAsSeen = todayMatches ? JSON.stringify(todaySlots.map(({ period, startMin }) => [startMin, period.title, period.room, period.fullTeacher])) : null;
 
     const headerWidth = showRail ? 'max-w-5xl' : 'max-w-3xl';
@@ -791,8 +634,13 @@ const Home = ({ user, timetableData, railTimetable, viewDate, isCycle, viewMode 
                 detail={night && !isBirthday ? night.detail : null}
             />
             <StillSame day={dayAsSeen} on={onNow ? subjectName(onNow.period) || onNow.label.toLowerCase() : 'nothing on'} healthy={healthy} />
+            {petOn && (
+                <div className="pet-shelf">
+                    <Pet view={petView} kind={petKind} name={petName} pi={piNow} />
+                </div>
+            )}
             <div className={`mx-auto ${headerWidth}`}>
-            <header className={showScanPill ? 'mb-1 md:mb-3' : 'mb-3 md:mb-8'}>
+            <header className="mb-3 md:mb-8">
                 <div className="md:flex md:items-center md:justify-between md:gap-4">
                     <div className="min-w-0">
                         <h1 className="look-greeting text-[28px] md:text-[34px] font-semibold tracking-tight leading-tight text-zinc-900 dark:text-white">
@@ -802,14 +650,6 @@ const Home = ({ user, timetableData, railTimetable, viewDate, isCycle, viewMode 
                                     ? <>Have a great break, <span className={`look-swipe text-accent${animateGreeting ? ' look-swipe--animate' : ''}`}>{user?.givenName || 'there'}</span><span className="relative z-[1]">!</span></>
                                     : <>{greeting}, <span className={`look-swipe text-accent${animateGreeting ? ' look-swipe--animate' : ''}`}>{user?.givenName || 'there'}</span>{night?.mark && <span className="relative z-[1]">{night.mark}</span>}</>}
                         </h1>
-                        {showScanPill && (
-                            <p className={`mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-full px-2 py-1.5 text-xs font-semibold leading-tight md:px-2.5 md:py-1 ${scanPillTone}`}>
-                                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${scanDotTone}`} />
-                                <span>{afterSchool
-                                    ? `${format(addDays(now, 1), 'EEE d MMM')} · ${shownScanIn.state === 'scanned' ? `Scanned on at ${shownScanIn.time || 'time unavailable'}` : 'Not scanned yet'}`
-                                    : shownScanIn.state === 'scanned' ? `Scanned on today at ${shownScanIn.time || 'time unavailable'}` : 'Not scanned in yet today'}</span>
-                            </p>
-                        )}
                     </div>
                     <div className="hidden md:block">
                         <ViewModeToggle viewMode={viewMode} onViewModeChange={onViewModeChange} />

@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-    Home, CalendarDays, Newspaper, Award, Clipboard, UserCheck, Settings, Mail, Bus, GraduationCap,
+    Home, CalendarDays, Settings, Mail, Bus, GraduationCap,
     MessageSquare, ShieldCheck, Search, Sun, Moon, Menu, ArrowRight, LogOut,
     CornerDownLeft, WifiOff, Database, Lock, BookOpen, Globe, ArrowUpRight, FileCode, Loader2
 } from 'lucide-react';
 import CanvasLinkNotifications from '../CanvasLinkNotifications';
 import { SpinMark, useWindUp } from '../moments/WindUpMark';
+import { spellIt, WORD } from '../moments/secret';
+import { setPetPrefs } from '../../utils/petPrefs';
 import { haptic } from '../../utils/haptics';
 import { checkEverythingNow } from '../../utils/pageCache';
 import HapticOverlay from '../HapticOverlay';
@@ -16,10 +18,6 @@ export const VIEW_LABELS = {
     timetable: 'Timetable',
     calendar: 'Calendar',
     transit: 'Transit',
-    notices: 'Notices',
-    awards: 'Awards',
-    clipboard: 'Clipboard',
-    attendance: 'Attendance',
     profile: 'Settings',
     feedback: 'Feedback',
     'canvas-links': 'Canvas Links',
@@ -62,16 +60,7 @@ const buildNavGroups = (isAdmin, hiddenPages = []) => {
             label: 'Workspace',
             items: [
                 { id: 'home', icon: Home },
-                { id: 'calendar', icon: CalendarDays },
-                { id: 'notices', icon: Newspaper },
-                { id: 'attendance', icon: UserCheck }
-            ].filter(item => !hiddenPages.includes(item.id))
-        },
-        {
-            label: 'School',
-            items: [
-                { id: 'awards', icon: Award },
-                { id: 'clipboard', icon: Clipboard }
+                { id: 'calendar', icon: CalendarDays }
             ].filter(item => !hiddenPages.includes(item.id))
         },
         {
@@ -125,7 +114,10 @@ export const ModernSidebar = ({ currentView, setView, user, hiddenPages = [] }) 
         <aside className="app-shell-sidebar hidden md:flex w-60 shrink-0 flex-col h-[100dvh] sticky top-0 px-3 pt-4 pb-3 select-none">
             <button {...windUp} className="wind-up flex items-center gap-2.5 px-2.5 py-1.5 mb-5 text-left">
                 <BrandMark><SpinMark /></BrandMark>
-                <span className="text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-white">Synchron</span>
+                <span className="flex flex-col leading-none text-left">
+                    <span className="text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-white">Synchron</span>
+                    <span className="mt-1 text-[10px] font-medium tracking-wide text-zinc-500 dark:text-zinc-400">for schools</span>
+                </span>
                 <StagingBadge className="hidden md:inline-flex" />
             </button>
 
@@ -334,11 +326,7 @@ export const ModernTopbar = ({
 export const ModernDock = ({ user, currentView, setView, onOpenPalette, hiddenPages = [] }) => {
     const items = [
         { id: 'home', icon: Home, label: 'Home' },
-        { id: 'clipboard', icon: Clipboard, label: 'Clipboard' },
-        { id: 'notices', icon: Newspaper, label: 'Notices' },
-        ...(!hiddenPages.includes('awards')
-            ? [{ id: 'awards', icon: Award, label: 'Awards' }]
-            : [])
+        { id: 'calendar', icon: CalendarDays, label: 'Calendar' }
     ].filter(item => !hiddenPages.includes(item.id));
 
     const itemClass = 'relative flex-1 min-w-0 h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors';
@@ -401,7 +389,7 @@ export const CommandPalette = ({ open, onClose, commands, quickActions = [], foc
     const filtered = useMemo(() => {
         const searchQuery = isMobile ? '' : query.trim().toLowerCase();
         const pool = isMobile
-            ? commands.filter(c => c.group === 'Admin' || c.group === 'Insider' || c.group === 'Actions' || c.group === 'Account' || c.id === 'nav-transit' || c.id === 'nav-attendance')
+            ? commands.filter(c => c.group === 'Admin' || c.group === 'Insider' || c.group === 'Actions' || c.group === 'Account' || c.id === 'nav-transit')
             : commands;
         if (!searchQuery) return pool;
         return pool.filter(c => `${c.label} ${c.group} ${c.keywords || ''}`.toLowerCase().includes(searchQuery));
@@ -491,7 +479,11 @@ export const CommandPalette = ({ open, onClose, commands, quickActions = [], foc
                                         ref={inputRef}
                                         data-bare
                                         value={query}
-                                        onChange={(e) => setQuery(e.target.value)}
+                                        onChange={(e) => {
+                                            const value = e.target.value;
+                                            setQuery(value);
+                                            if (value.trim().toLowerCase() === WORD) spellIt();
+                                        }}
                                         onKeyDown={handleKeyDown}
                                         placeholder="Jump to a page or run a command…"
                                         className="flex-1 bg-transparent border-0 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus-visible:outline-none"
@@ -614,6 +606,13 @@ export const buildCommands = ({ user, setView, theme, toggleTheme, onSignOut, hi
             keywords: 'theme dark light appearance',
             icon: theme === 'dark' ? Sun : Moon,
             run: toggleTheme
+        },
+        {
+            id: 'ring-pet',
+            group: 'Actions',
+            label: 'Get a ring pet',
+            keywords: 'pet companion animal',
+            run: () => { setPetPrefs({ enabled: true }); setView('profile'); }
         },
         {
             id: 'sign-out', 

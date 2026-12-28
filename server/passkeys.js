@@ -44,7 +44,11 @@ const configuredOrigins = () => {
     return origins;
 };
 
-/** A request only gets to name its own origin if that origin is one we know. */
+const VALID_TRANSPORTS = new Set(['usb', 'nfc', 'ble', 'internal', 'hybrid']);
+const cleanTransports = (list) => [...new Set((Array.isArray(list) ? list : [])
+    .filter((item) => typeof item === 'string' && VALID_TRANSPORTS.has(item)))];
+
+/** A request only gets to name its own origin if that origin is one we know, or is https. */
 const trustedOrigin = (req) => {
     const configured = configuredOrigins();
     let origin = null;
@@ -54,8 +58,10 @@ const trustedOrigin = (req) => {
         origin = null;
     }
     if (origin) {
-        const hostname = new URL(origin).hostname;
-        if (BASE_ORIGINS.includes(origin) || configured.includes(origin) || (!isProduction() && isLocalHost(hostname))) {
+        const url = new URL(origin);
+        const hostname = url.hostname;
+        const known = BASE_ORIGINS.includes(origin) || configured.includes(origin);
+        if (known || (!isProduction() && isLocalHost(hostname)) || url.protocol === 'https:') {
             return origin;
         }
     }
@@ -132,7 +138,7 @@ const fromRow = (row) => ({
     counter: Number(row.counter || 0),
     deviceType: row.device_type || 'singleDevice',
     backedUp: Boolean(row.backed_up),
-    transports: parseTransports(row.transports),
+    transports: cleanTransports(parseTransports(row.transports)),
     aaguid: row.aaguid || null,
     createdAt: toIso(row.created_at),
     lastUsedAt: toIso(row.last_used_at),
@@ -290,8 +296,9 @@ const registerPasskeyRoutes = (app, { requireStudentAuth, issueSession, toUser, 
                 userDisplayName: account.name || account.email,
                 timeout: 60000,
                 attestationType: 'none',
-                excludeCredentials: existing.map((passkey) => ({ id: passkey.credentialId, transports: passkey.transports })),
-                authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+                excludeCredentials: existing.map((passkey) => ({ id: passkey.credentialId, transports: cleanTransports(passkey.transports) })),
+                // Passkeys must be discoverable so they can sign in without typing an email first.
+                authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
                 supportedAlgorithmIDs: [-8, -7, -257],
             });
             const challengeId = await storeChallenge(options.challenge, 'register', userId);
@@ -338,8 +345,9 @@ const registerPasskeyRoutes = (app, { requireStudentAuth, issueSession, toUser, 
                 return fail(res, 409, 'PASSKEY_EXISTS', 'That passkey is already added.');
             }
             const cleanName = typeof name === 'string' ? name.replace(/\p{Cc}/gu, '').trim().slice(0, 40) : '';
-            const transports = (Array.isArray(credential.response?.transports) ? credential.response.transports : registered.transports || [])
-                .filter((item) => typeof item === 'string' && item.length <= 32);
+            const transports = cleanTransports(Array.isArray(credential.response?.transports)
+                ? credential.response.transports
+                : registered.transports || []);
             const saved = await insertPasskey({
                 id: crypto.randomUUID(),
                 userId,

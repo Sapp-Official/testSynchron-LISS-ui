@@ -8,7 +8,10 @@ const PublicPrivacyPage = () => (
                 <div className="lp-wrap flex h-16 items-center justify-between gap-4">
                     <a href="/" className="flex items-center gap-2.5" aria-label="Synchron home">
                         <img src="/synchron-ring-warm-vector.svg" alt="" className="h-7 w-7 rounded-lg" />
-                        <span className="text-[17px] font-semibold tracking-tight">Synchron</span>
+                        <span className="flex flex-col leading-none">
+                            <span className="text-[17px] font-semibold tracking-tight">Synchron</span>
+                            <span className="mt-1 text-[10px] font-medium tracking-wide">for schools</span>
+                        </span>
                     </a>
                     <a href="/" className="lp-privacy-home">
                         Back home

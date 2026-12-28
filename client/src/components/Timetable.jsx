@@ -6,28 +6,11 @@ import { MotionConfig, motion } from 'framer-motion';
 import { format, getDay } from 'date-fns';
 import { buildCycleWeeks, buildDaySlots, describeClass, getMinutes, indexSubjects, isV2Complete, subjectInk, formatTime12Hour } from '../utils/timetable';
 import { useCanvasLinks } from '../context/CanvasLinksContext';
-import { useNoteFlowFonts } from './study/noteflow';
-import { SessionLine, SessionSheet, dayKeyOf, endOf, startOf } from './clipboard/sessions';
 import { termsPage, closureLabel } from '../services/pageData';
 import { fetchDayTimetable, peekDayTimetable } from '../services/api';
 import { useCachedLoad } from '../utils/pageCache';
 import { haptic } from '../utils/haptics';
 import HapticOverlay from './HapticOverlay';
-
-const SessionRow = ({ session, isPast, onOpen }) => {
-    const startTime = startOf(session);
-    const timeStr = startTime ? format(startTime, 'HH:mm') : '';
-    return (
-    <li className="px-2.5 sm:px-3 py-1.5">
-        <div className={`flex items-center gap-3 transition-opacity duration-700 ${isPast ? 'opacity-50 hover:opacity-100' : ''}`}>
-            <span className="w-[3.25rem] shrink-0 text-right text-[12px] tabular-nums text-zinc-500 dark:text-zinc-400">
-                {formatTime12Hour(timeStr)}
-            </span>
-            <SessionLine session={session} onOpen={onOpen} />
-        </div>
-    </li>
-    );
-};
 
 const CycleCell = ({ classInfo, onSelect }) => {
     const { name, title, room, colour, isSelected, isDimmed } = classInfo;
@@ -64,12 +47,10 @@ const DayLoader = () => (
     </div>
 );
 
-const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode = 'daily', showNow = true, clipboardSessions = [], date, calendarEvents = [] }) => {
+const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode = 'daily', showNow = true, date, calendarEvents = [] }) => {
     const { getLink, linksEnabled } = useCanvasLinks();
     const [currentTime, setCurrentTime] = useState(new Date());
     const [selectedClass, setSelectedClass] = useState(null);
-    const [openSession, setOpenSession] = useState(null);
-    useNoteFlowFonts(clipboardSessions.length > 0);
     const bellWatch = useRef({ key: undefined, at: 0 });
 
     useEffect(() => {
@@ -118,12 +99,6 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
     const servedKey = /^\d{4}-\d{2}-\d{2}$/.test(timetableData?.date || '') ? timetableData.date : viewedKey;
 
     if (viewMode === 'daily' && (!hasPeriods || servedKey !== viewedKey)) {
-        const nowKeyed = viewedKey < todayKey ? Infinity : viewedKey > todayKey ? -1 : minutesOf(currentTime);
-        const daySessions = clipboardSessions
-            .filter(s => dayKeyOf(s) === viewedKey)
-            .sort((a, b) => startOf(a) - startOf(b))
-            .map(s => ({ session: s, isPast: viewedKey === todayKey && nowKeyed >= minutesOf(endOf(s) || startOf(s)) }));
-
         let notice = null;
         if (publicHolidayEvent) {
             notice = (
@@ -174,19 +149,7 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
 
         return (
             <MotionConfig reducedMotion="user">
-                {viewMode === 'daily' && notice && (daySessions.length === 0 || publicHolidayEvent || devDayEvent) && (
-                    <div className={`mx-3 ${daySessions.length > 0 && (publicHolidayEvent || devDayEvent) ? 'pb-4' : 'pb-10'}`}>
-                        {notice}
-                    </div>
-                )}
-                {daySessions.length > 0 && (
-                    <ol className="-mx-3 space-y-0.5">
-                        {daySessions.map(({ session, isPast }) => (
-                            <SessionRow key={`cb-${session.id}`} session={session} isPast={isPast} onOpen={setOpenSession} />
-                        ))}
-                    </ol>
-                )}
-                <SessionSheet session={openSession} onClose={() => setOpenSession(null)} />
+                {notice && <div className="mx-3 pb-10">{notice}</div>}
             </MotionConfig>
         );
     }
@@ -371,18 +334,7 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
         );
     };
 
-    const daySessions = viewMode === 'daily'
-        ? clipboardSessions.filter(s => dayKeyOf(s) === viewedKey).map(s => {
-            const at = minutesOf(startOf(s));
-            const until = endOf(s) ? minutesOf(endOf(s)) : at + 60;
-            return { session: s, at, isPast: viewedKey === todayKey && currentMinutes !== -1 && currentMinutes >= until };
-        })
-        : [];
-    const dayRows = [
-        ...routineData.map(row => ({ kind: 'period', at: row.startMin, row })),
-        ...daySessions.filter(s => s.at < lastMin).map(s => ({ kind: 'session', ...s }))
-    ].sort((a, b) => a.at - b.at || (a.kind === b.kind ? 0 : a.kind === 'period' ? -1 : 1));
-    const afterSchool = daySessions.filter(s => s.at >= lastMin);
+    const dayRows = routineData.map(row => ({ row }));
 
     return (
         <MotionConfig reducedMotion="user">
@@ -442,9 +394,7 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
             {viewMode === 'daily' ? (
                 <>
                 <ol className="-mx-3 space-y-1">
-                    {dayRows.map(({ kind, row: data, session, isPast }) => kind === 'session' ? (
-                        <SessionRow key={`cb-${session.id}`} session={session} isPast={isPast} onOpen={setOpenSession} />
-                    ) : (
+                    {dayRows.map(({ row: data }) => (
                         <PeriodCard
                             key={`${viewedKey}-${data.bellId}-${data.index}`}
                             period={data.periodInfo}
@@ -471,11 +421,7 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
                             <span className="text-[12px] text-zinc-500 dark:text-zinc-400">End of day</span>
                         </li>
                     )}
-                    {routineData.length > 0 && afterSchool.map(({ session, isPast }) => (
-                        <SessionRow key={`cb-${session.id}`} session={session} isPast={isPast} onOpen={setOpenSession} />
-                    ))}
                 </ol>
-                <SessionSheet session={openSession} onClose={() => setOpenSession(null)} />
                 </>
             ) : (
                 renderCycleView()
