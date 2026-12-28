@@ -1189,6 +1189,129 @@ app.get('/api/feedback/notifications', requireStudentAuth, async (req, res) => {
     }
 });
 
+// Student tasks (stored in the assignments table used by the earlier task screen).
+const formatAssignment = (row) => ({
+    id: row.id,
+    title: row.title,
+    subject: row.subject,
+    dueDate: row.due_date,
+    status: row.status,
+    priority: row.priority,
+    notes: row.notes || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+});
+
+const formatMemoryTask = (task) => {
+    const responseTask = { ...task };
+    delete responseTask.studentId;
+    return responseTask;
+};
+
+const normalizeTaskInput = (id, body) => {
+    const title = typeof body?.title === 'string' ? body.title.trim() : '';
+    const subject = typeof body?.subject === 'string' ? body.subject.trim() : '';
+    const dueDate = typeof body?.dueDate === 'string' ? body.dueDate : '';
+    const notes = typeof body?.notes === 'string' ? body.notes : '';
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return null;
+    const parsedDueDate = new Date(`${dueDate}T00:00:00.000Z`);
+    if (Number.isNaN(parsedDueDate.getTime()) || parsedDueDate.toISOString().slice(0, 10) !== dueDate) return null;
+
+    return {
+        id: String(id),
+        title: title.slice(0, 140),
+        subject: subject.slice(0, 80),
+        dueDate,
+        status: body?.status === 'Completed' ? 'Completed' : 'Pending',
+        priority: 'Medium',
+        notes: notes.slice(0, 2000)
+    };
+};
+
+app.get('/api/tasks', requireStudentAuth, async (req, res) => {
+    try {
+        const studentId = String(req.user.studentId);
+        if (!isDbEnabled) {
+            const tasks = assignments
+                .filter((task) => String(task.studentId) === studentId)
+                .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+            return res.json({ tasks: tasks.map(formatMemoryTask) });
+        }
+
+        const result = await db.query(
+            `SELECT id, title, subject, due_date, status, priority, notes, created_at, updated_at
+             FROM app_assignments
+             WHERE student_id = $1
+             ORDER BY due_date ASC, created_at DESC`,
+            [studentId]
+        );
+        res.json({ tasks: result.rows.map(formatAssignment) });
+    } catch (e) {
+        console.error('Task list error:', e);
+        res.status(500).json({ error: 'Failed to fetch tasks' });
+    }
+});
+
+app.put('/api/tasks/:id', requireStudentAuth, async (req, res) => {
+    try {
+        const studentId = String(req.user.studentId);
+        const task = normalizeTaskInput(req.params.id, req.body);
+        if (!task) return res.status(400).json({ error: 'A task title and due date are required' });
+
+        if (!isDbEnabled) {
+            const index = assignments.findIndex((item) => item.id === task.id && String(item.studentId) === studentId);
+            const saved = {
+                ...task,
+                studentId,
+                createdAt: assignments[index]?.createdAt || new Date().toISOString(),
+                updatedAt: new Date().toISOString()
+            };
+            if (index < 0) assignments.push(saved);
+            else assignments[index] = saved;
+            return res.json({ task: formatMemoryTask(saved) });
+        }
+
+        const result = await db.query(
+            `INSERT INTO app_assignments (
+                id, student_id, title, subject, due_date, status, priority, notes, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, NOW(), NOW())
+             ON CONFLICT (id) DO UPDATE SET
+                title = EXCLUDED.title,
+                subject = EXCLUDED.subject,
+                due_date = EXCLUDED.due_date,
+                status = EXCLUDED.status,
+                notes = EXCLUDED.notes,
+                updated_at = NOW()
+             WHERE app_assignments.student_id = $2
+             RETURNING id, title, subject, due_date, status, priority, notes, created_at, updated_at`,
+            [task.id, studentId, task.title, task.subject, task.dueDate, task.status, task.priority, task.notes]
+        );
+        if (!result.rows[0]) return res.status(404).json({ error: 'Task not found' });
+        res.json({ task: formatAssignment(result.rows[0]) });
+    } catch (e) {
+        console.error('Task save error:', e);
+        res.status(500).json({ error: 'Failed to save task' });
+    }
+});
+
+app.delete('/api/tasks/:id', requireStudentAuth, async (req, res) => {
+    try {
+        const studentId = String(req.user.studentId);
+        if (!isDbEnabled) {
+            assignments = assignments.filter((task) => !(task.id === String(req.params.id) && String(task.studentId) === studentId));
+        } else {
+            await db.query(
+                'DELETE FROM app_assignments WHERE id = $1 AND student_id = $2',
+                [String(req.params.id), studentId]
+            );
+        }
+        res.status(204).end();
+    } catch (e) {
+        console.error('Task delete error:', e);
+        res.status(500).json({ error: 'Failed to delete task' });
+    }
+});
+
 app.post('/api/users/promote', requireAuth, async (req, res) => {
     try {
         const { studentId } = req.body || {};

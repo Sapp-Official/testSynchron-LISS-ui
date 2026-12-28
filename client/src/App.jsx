@@ -20,6 +20,7 @@ const pageLoaders = {
     timetable: () => import('./components/Timetable'),
     transit: () => import('./components/TransitView'),
     calendar: () => import('./components/CalendarView'),
+    tasks: () => import('./components/TasksView'),
     feedback: () => import('./components/FeedbackView'),
     canvasLinks: () => import('./components/CanvasLinksView'),
     buildNotes: () => import('./components/BuildNotesView'),
@@ -48,6 +49,7 @@ const lazyPage = (loader) => {
 const Timetable = lazyPage(pageLoaders.timetable);
 const TransitView = lazyPage(pageLoaders.transit);
 const CalendarView = lazyPage(pageLoaders.calendar);
+const TasksView = lazyPage(pageLoaders.tasks);
 const AdminPanel = lazyPage(pageLoaders.admin);
 const LandingPage = lazyPage(() => import('./components/LandingPage'));
 const FeedbackView = lazyPage(pageLoaders.feedback);
@@ -1503,6 +1505,7 @@ function App() {
                             )}
 
                             {currentView === 'calendar' && <CalendarView user={user} />}
+                            {currentView === 'tasks' && <TasksView />}
 
                             {currentView === 'transit' && user?.role === 'Admin' && <TransitView />}
 

@@ -371,7 +371,7 @@ const SettingsView = ({
                 <Row title={<span>Haptics <span className="font-normal text-zinc-500 dark:text-zinc-400">(where supported)</span></span>}>
                     <Switch checked={hapticsEnabled} onChange={toggleHaptics} label="Haptics" />
                 </Row>
-                <Row title="Ring pet" description="A small companion that sits at the corner of your Home screen. Off until you turn it on.">
+                <Row title="Ring pet">
                     <Switch checked={petEnabled} onChange={(next) => setPetPrefs({ enabled: next })} label="Ring pet" />
                 </Row>
                 {petEnabled && (
@@ -527,7 +527,7 @@ const SettingsView = ({
             <Section label="Integrations">
                 <LinkRow
                     icon={BookOpen}
-                    title="Canvas links"
+                    title="LMS links"
                     dot={canvasLinksMissing}
                     onClick={() => setView('canvas-links')}
                 />

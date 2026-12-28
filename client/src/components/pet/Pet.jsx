@@ -5,10 +5,13 @@ import { firstTime, wantsLess } from '../../utils/petPrefs';
 import './pet.css';
 
 /** The creature on the shelf at the corner of Home, for anyone who's turned it on in Settings. Goes inside the shelf's box. */
-export const Pet = ({ view, kind, name, pi = false }) => {
+export const Pet = ({ view, kind, name, pi = false, rest = false }) => {
     const spot = useRef(null);
     const creature = useRef(null);
-    const doing = useMemo(() => doingNow(view), [JSON.stringify(view)]);
+    const doing = useMemo(() => {
+        const current = doingNow(view);
+        return rest ? { ...current, id: 'resting', says: 'sitting on the timetable', tricks: [], every: [30, 60] } : current;
+    }, [JSON.stringify(view), rest]);
     const latest = useRef({ doing, kind });
     useEffect(() => { latest.current = { doing, kind }; });
 

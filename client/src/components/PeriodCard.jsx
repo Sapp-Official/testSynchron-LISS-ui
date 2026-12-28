@@ -11,7 +11,7 @@ const ChangeTag = ({ children, className = '' }) => (
     </span>
 );
 
-const PeriodCard = ({ period, bell, label, isCurrent, justStarted, isNext, currentMinutes, startMinutes, endMinutes, isBreak, isRealBreak, canvasLink, linksEnabled = true }) => {
+const PeriodCard = ({ period, bell, label, isCurrent, justStarted, isNext, currentMinutes, startMinutes, endMinutes, isBreak, isRealBreak, canvasLink, linksEnabled = true, homepet = null }) => {
     const { title, shortName, fullTitle, colour, room, oldRoom, fullTeacher, oldTeacher, isSubstituted, isCancelled, hasRoomChange } = period || {};
     const name = fullTitle || title;
     const isPast = currentMinutes !== -1 && currentMinutes >= endMinutes;
@@ -112,6 +112,7 @@ const PeriodCard = ({ period, bell, label, isCurrent, justStarted, isNext, curre
             {...(colour ? subjectInk(colour) : {})}
             className={`group relative ml-[4.75rem] rounded-xl border border-zinc-900/[0.06] dark:border-white/[0.06] ${colour ? 'subject-bar' : ''} ${justStarted ? 'period-start' : ''} ${isCurrent ? 'period-card-current' : 'period-card-surface'}`}
         >
+            {homepet}
             <span className={`absolute -left-[4.125rem] top-1/2 -translate-y-1/2 w-[3.25rem] text-right text-[12px] tabular-nums sm:-left-[4rem] ${isCurrent ? 'font-medium text-zinc-900 dark:text-white' : 'text-zinc-500 dark:text-zinc-400'}`}>{formatTime12Hour(bell.time)}</span>
             {!colour && isCurrent && (
                 <span aria-hidden className="absolute -left-1 top-2 bottom-2 w-[3px] rounded-full bg-accent" />
@@ -144,7 +145,7 @@ const PeriodCard = ({ period, bell, label, isCurrent, justStarted, isNext, curre
                         exit={{ opacity: 0 }}
                         className="absolute left-1/2 -translate-x-1/2 -top-10 px-3 py-1.5 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-medium rounded-lg shadow-lg whitespace-nowrap z-50 pointer-events-none"
                     >
-                        Set up Canvas links in settings
+                        Set up LMS links in settings
                     </motion.div>
                 )}
             </AnimatePresence>

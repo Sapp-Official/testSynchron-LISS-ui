@@ -47,7 +47,7 @@ const DayLoader = () => (
     </div>
 );
 
-const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode = 'daily', showNow = true, date, calendarEvents = [] }) => {
+const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode = 'daily', showNow = true, date, calendarEvents = [], homepet = null }) => {
     const { getLink, linksEnabled } = useCanvasLinks();
     const [currentTime, setCurrentTime] = useState(new Date());
     const [selectedClass, setSelectedClass] = useState(null);
@@ -149,12 +149,15 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
 
         return (
             <MotionConfig reducedMotion="user">
-                {notice && <div className="mx-3 pb-10">{notice}</div>}
+                {notice && <div className="mx-3 pb-10 timetable-notice-perch">{homepet}{notice}</div>}
             </MotionConfig>
         );
     }
 
     const subjectIndex = indexSubjects(resolvedCompleteTimetable);
+    const firstClassRow = dayRows.findIndex(({ row }) => !row.isBreak);
+    const currentClassRow = dayRows.findIndex(({ row }) => row.isCurrent && !row.isBreak);
+    const homepetRow = currentClassRow >= 0 ? currentClassRow : firstClassRow;
 
     const currentMinutes = !showNow || viewedKey > todayKey
         ? -1
@@ -394,7 +397,7 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
             {viewMode === 'daily' ? (
                 <>
                 <ol className="-mx-3 space-y-1">
-                    {dayRows.map(({ row: data }) => (
+                    {dayRows.map(({ row: data }, rowIndex) => (
                         <PeriodCard
                             key={`${viewedKey}-${data.bellId}-${data.index}`}
                             period={data.periodInfo}
@@ -411,6 +414,7 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
                             endMinutes={data.endMin}
                             canvasLink={getLink(data.periodInfo.title, data.periodInfo.year)}
                             linksEnabled={linksEnabled}
+                            homepet={rowIndex === homepetRow ? homepet : null}
                         />
                     ))}
                     {routineData.length > 0 && (

@@ -139,8 +139,8 @@ const PrivacyView = ({ onBack, publicOnly = false, isAdmin = false }) => {
             <Item label="Preferences">
                 We save your theme, accent colour, ambient light and other display settings so they follow you between devices. These are your settings, not school data.
             </Item>
-            <Item label="Canvas links">
-                We save the Canvas links you add so they are available on your other devices. They may also be used to suggest links for your class. Only you can view or change your links.
+            <Item label="LMS links">
+                We save the LMS links you add so they are available on your other devices. They may also be used to suggest links for your class. Only you can view or change your links.
             </Item>
             <Item label="Feedback tickets">
                 We save the category, urgency and description you send so the team can review and respond. Archived feedback is deleted after 90 days.
@@ -186,10 +186,10 @@ const PrivacyView = ({ onBack, publicOnly = false, isAdmin = false }) => {
                 canDelete={<Tag colour="green">{publicOnly ? 'Sign out / Privacy settings' : 'Sign out / request below'}</Tag>}
             />
             <GlanceRow
-                what="Canvas links"
+                what="LMS links"
                 where={<Tag colour="amber">Synchron server</Tag>}
                 when={<Tag colour="zinc">Until deleted</Tag>}
-                canDelete={<Tag colour="green">Canvas Links page</Tag>}
+                canDelete={<Tag colour="green">LMS links page</Tag>}
             />
             <GlanceRow
                 what="Feedback submissions"
@@ -204,7 +204,7 @@ const PrivacyView = ({ onBack, publicOnly = false, isAdmin = false }) => {
 
         <Section icon={Trash2} title="Deleting your data">
             <Item label="Signing out">
-                Signing out removes your tokens and clears timetable data and offline files from this device. Your account and Canvas links stay on Synchron so they are there when you sign in again.
+                Signing out removes your tokens and clears timetable data and offline files from this device. Your account and LMS links stay on Synchron so they are there when you sign in again.
             </Item>
             <Item label="Deleting your account">
                 {publicOnly

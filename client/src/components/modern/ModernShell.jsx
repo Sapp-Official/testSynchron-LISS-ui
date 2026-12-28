@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-    Home, CalendarDays, Settings, Mail, Bus, GraduationCap,
+    Home, CalendarDays, Settings, Mail, Bus, GraduationCap, ListTodo,
     MessageSquare, ShieldCheck, Search, Sun, Moon, Menu, ArrowRight, LogOut,
     CornerDownLeft, WifiOff, Database, Lock, BookOpen, Globe, ArrowUpRight, FileCode, Loader2
 } from 'lucide-react';
@@ -17,10 +17,11 @@ export const VIEW_LABELS = {
     home: 'My Synchron',
     timetable: 'Timetable',
     calendar: 'Calendar',
+    tasks: 'Tasks',
     transit: 'Transit',
     profile: 'Settings',
     feedback: 'Feedback',
-    'canvas-links': 'Canvas Links',
+    'canvas-links': 'LMS links',
     'build-notes': 'Build Notes',
     admin: 'Admin',
     'subject-colours': 'Subject Colours'
@@ -60,7 +61,8 @@ const buildNavGroups = (isAdmin, hiddenPages = []) => {
             label: 'Workspace',
             items: [
                 { id: 'home', icon: Home },
-                { id: 'calendar', icon: CalendarDays }
+                { id: 'calendar', icon: CalendarDays },
+                { id: 'tasks', icon: ListTodo }
             ].filter(item => !hiddenPages.includes(item.id))
         },
         {
@@ -326,7 +328,8 @@ export const ModernTopbar = ({
 export const ModernDock = ({ user, currentView, setView, onOpenPalette, hiddenPages = [] }) => {
     const items = [
         { id: 'home', icon: Home, label: 'Home' },
-        { id: 'calendar', icon: CalendarDays, label: 'Calendar' }
+        { id: 'calendar', icon: CalendarDays, label: 'Calendar' },
+        { id: 'tasks', icon: ListTodo, label: 'Tasks' }
     ].filter(item => !hiddenPages.includes(item.id));
 
     const itemClass = 'relative flex-1 min-w-0 h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors';
@@ -559,10 +562,12 @@ export const CommandPalette = ({ open, onClose, commands, quickActions = [], foc
 export const buildCommands = ({ user, setView, theme, toggleTheme, onSignOut, hiddenPages = [] }) => {
     const quickActions = [
         { id: 'quick-calendar', label: 'Calendar', icon: CalendarDays, run: () => setView('calendar') },
+        { id: 'quick-tasks', label: 'Tasks', icon: ListTodo, run: () => setView('tasks') },
         { id: 'quick-canvas', label: 'Canvas', icon: CanvasIcon, run: () => window.open('https://canvas.instructure.com', '_blank', 'noopener') },
         { id: 'quick-gmail', label: 'Gmail', icon: Mail, run: () => window.open('https://mail.google.com', '_blank', 'noopener') }
     ].filter(action => {
         if (action.id === 'quick-calendar') return !hiddenPages.includes('calendar');
+        if (action.id === 'quick-tasks') return !hiddenPages.includes('tasks');
         return true;
     });
 
@@ -582,7 +587,7 @@ export const buildCommands = ({ user, setView, theme, toggleTheme, onSignOut, hi
         navCommands.splice(navCommands.findIndex(c => c.group === 'Links'), 0, {
             id: 'nav-canvas-links',
             group: 'Go to',
-            label: 'Canvas Links',
+            label: 'LMS links',
             icon: BookOpen,
             run: () => setView('canvas-links')
         });

@@ -633,3 +633,7 @@ export const fetchBuildNotes = async () => {
     const data = await response.json();
     return data?.notes || [];
 };
+
+export const fetchTasks = async () => (await authedRequest('/tasks')).tasks || [];
+export const saveTask = (task) => authedRequest(`/tasks/${encodeURIComponent(task.id)}`, { method: 'PUT', body: task });
+export const deleteTask = (id) => authedRequest(`/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });

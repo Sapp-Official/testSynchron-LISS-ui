@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 // The ring pet is off for everyone until they turn it on in Settings. These are kept on this device only.
 const KEY = 'pet_prefs';
-const DEFAULTS = { enabled: false, kind: 'bunny', name: '' };
+const DEFAULTS = { enabled: false, kind: 'bunny', name: 'homepet' };
 export const KINDS = ['bunny', 'cat', 'bear', 'sprout'];
 
 let current = null;
@@ -14,7 +14,7 @@ const read = () => {
         return {
             enabled: Boolean(saved?.enabled),
             kind: KINDS.includes(saved?.kind) ? saved.kind : DEFAULTS.kind,
-            name: typeof saved?.name === 'string' ? saved.name.slice(0, 16) : ''
+            name: typeof saved?.name === 'string' ? saved.name.slice(0, 16) : DEFAULTS.name
         };
     } catch {
         return { ...DEFAULTS };

@@ -634,11 +634,6 @@ const Home = ({ user, timetableData, railTimetable, viewDate, isCycle, viewMode 
                 detail={night && !isBirthday ? night.detail : null}
             />
             <StillSame day={dayAsSeen} on={onNow ? subjectName(onNow.period) || onNow.label.toLowerCase() : 'nothing on'} healthy={healthy} />
-            {petOn && (
-                <div className="pet-shelf">
-                    <Pet view={petView} kind={petKind} name={petName} pi={piNow} />
-                </div>
-            )}
             <div className={`mx-auto ${headerWidth}`}>
             <header className="mb-3 md:mb-8">
                 <div className="md:flex md:items-center md:justify-between md:gap-4">
@@ -671,7 +666,9 @@ const Home = ({ user, timetableData, railTimetable, viewDate, isCycle, viewMode 
                 </div>
                 <section className="min-w-0">
                     {dayNav}
-                    {children}
+                    {React.isValidElement(children) ? React.cloneElement(children, {
+                        homepet: petOn ? <div className="homepet-perch pet-shelf"><Pet view={petView} kind={petKind} name={petName || 'homepet'} pi={piNow} rest /></div> : null
+                    }) : children}
                 </section>
                 {rail && (
                     <div className="hidden lg:block">

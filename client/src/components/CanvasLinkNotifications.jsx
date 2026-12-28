@@ -406,7 +406,7 @@ const CanvasLinkNotifications = ({
                                                                 }}
                                                                 className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold transition-colors"
                                                             >
-                                                                Review Canvas links
+                                                                Review LMS links
                                                             </button>
                                                         )}
                                                     </div>

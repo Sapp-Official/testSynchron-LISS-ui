@@ -570,7 +570,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
         { id: 'timetable', label: 'Timetable' },
         { id: 'calendar', label: 'Calendar' },
         { id: 'feedback', label: 'Feedback' },
-        { id: 'canvas-links', label: 'Canvas Links' }
+        { id: 'canvas-links', label: 'LMS links' }
     ]);
     const [hiddenPages, setHiddenPagesState] = useState(() => {
         if (Array.isArray(propHiddenPages) && propHiddenPages.length > 0) return propHiddenPages;
@@ -845,7 +845,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                 <TabButton id="feedback" label="Feedback" icon={MessageCircle} />
                 {!isInsider && <TabButton id="notifications" label="Deletion Requests" icon={Trash2} />}
                 {!isInsider && <TabButton id="build-notes" label="Build Notes" icon={FileCode} />}
-                <TabButton id="canvas-links" label="Canvas Links" icon={LinkIcon} />
+                <TabButton id="canvas-links" label="LMS links" icon={LinkIcon} />
                 {!isInsider && <TabButton id="settings" label="Settings" icon={Settings} />}
             </nav>
 
