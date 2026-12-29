@@ -794,8 +794,8 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
     }
 
     const onStaging = window.location.hostname === 'staging.synchron.work';
-    const onMainSite = ['synchron.work', 'www.synchron.work'].includes(window.location.hostname);
-    const otherSiteUrl = onStaging ? 'https://synchron.work' : 'https://staging.synchron.work';
+    const onMainSite = ['liss.synchron.work', 'synchron.work', 'www.synchron.work'].includes(window.location.hostname);
+    const otherSiteUrl = onStaging ? 'https://liss.synchron.work' : 'https://staging.synchron.work';
     const otherSiteLabel = onStaging ? 'Open Main Site' : 'Open Staging';
 
     return (
@@ -1596,7 +1596,7 @@ const AdminPanel = ({ user, setView, hiddenPages: propHiddenPages, setHiddenPage
                 <div className="flex items-center justify-between p-4 bg-zinc-50 dark:bg-zinc-950 rounded-xl border border-zinc-200 dark:border-zinc-800">
                     <div>
                         <h4 className="text-sm font-medium text-zinc-900 dark:text-white">Clear Server Cache</h4>
-                        <p className="text-xs text-zinc-500 mt-1">Force invalidation of API cache at synchron.work</p>
+                        <p className="text-xs text-zinc-500 mt-1">Force invalidation of API cache at liss.synchron.work</p>
                     </div>
                     <button
                         onClick={handleClearServerCache}

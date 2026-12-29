@@ -3,4 +3,4 @@ Allow: /
 Disallow: /api/
 Disallow: /admin
 
-Sitemap: https://synchron.work/sitemap.xml
+Sitemap: https://liss.synchron.work/sitemap.xml

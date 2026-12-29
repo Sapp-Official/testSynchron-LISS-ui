@@ -1,6 +1,6 @@
 # Admin API Specification
 
-The Admin Panel attempts to connect to `https://synchron.work/api`.
+The Admin Panel attempts to connect to `https://liss.synchron.work/api`.
 Ensure your backend implements the following endpoints and handles CORS for your client domain.
 
 ## Authentication

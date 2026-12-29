@@ -27,6 +27,7 @@ app.set('trust proxy', 1);
 app.disable('x-powered-by');
 
 const allowedOrigins = [
+    'https://liss.synchron.work',
     'https://www.synchron.work',
     'https://synchron.work',
     'https://staging.synchron.work',

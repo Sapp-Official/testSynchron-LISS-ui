@@ -1,1 +1,1 @@
-available at https://synchron.work
+available at https://liss.synchron.work

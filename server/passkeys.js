@@ -12,7 +12,7 @@ const {
 const RP_NAME = 'Synchron';
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const MAX_PASSKEYS_PER_USER = 10;
-const BASE_ORIGINS = ['https://synchron.work', 'https://www.synchron.work', 'https://staging.synchron.work'];
+const BASE_ORIGINS = ['https://liss.synchron.work', 'https://synchron.work', 'https://www.synchron.work', 'https://staging.synchron.work'];
 
 const memoryChallenges = new Map();
 const memoryPasskeys = [];
