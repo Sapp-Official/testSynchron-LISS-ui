@@ -226,14 +226,18 @@ async function handleRpc(request, res) {
                 return reply(res, request, '');
             }
             case 'liss.publishStudents': {
-                const rows = readList(2);
+                // In LISS 1.0.2 (LissTester 1.2.11), params is [auth, asAtDate, studentsArray].
+                const rows = arr(params.find((param, index) => index > 0 && Array.isArray(param)));
                 const values = once(
                     rows
-                        .filter((row) => str(row, 'StudentId', 'StudentCode') && str(row, 'Email').trim())
-                        .map((row) => ({
-                            studentId: str(row, 'StudentId', 'StudentCode'),
-                            email: str(row, 'Email').trim().toLowerCase(),
-                        })),
+                        .map((row) => {
+                            const studentId = str(row, 'StudentId', 'StudentCode').trim();
+                            if (!studentId) return null;
+                            const rawEmail = str(row, 'Email').trim();
+                            const email = (rawEmail || `${studentId}@education.nsw.gov.au`).toLowerCase();
+                            return { studentId, email };
+                        })
+                        .filter(Boolean),
                     (row) => row.studentId
                 );
                 if (rows.length && !values.length) return fault(res, request, -32602, 'Invalid params');
