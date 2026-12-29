@@ -1,6 +1,13 @@
+const crypto = require('crypto');
 const db = require('../db');
 
 const BATCH_SIZE = 500;
+
+const getHmacSecret = () => process.env.HMAC_SECRET || process.env.LISS_HMAC_SALT || 'liss-dev-secret';
+const hashIdentifier = (value) => crypto
+    .createHmac('sha256', getHmacSecret())
+    .update(String(value).trim().toLowerCase())
+    .digest('hex');
 
 /** Memory store, used when Postgres is not configured, so the receiver works out of the box. */
 /** Goes up on every LISS write, so in-process caches know when to re-read. */
@@ -27,7 +34,7 @@ const chunks = (values, size = BATCH_SIZE) => Array.from(
     (_, index) => values.slice(index * size, (index + 1) * size)
 );
 
-const membershipKey = (row) => `${row.studentId}\u0000${row.classCode}`;
+const membershipKey = (row) => `${row.studentIdHash}\u0000${row.classCode}`;
 const lessonKey = (row) => `${row.classCode}\u0000${row.day}\u0000${row.period}`;
 const variationKey = (row) => `${row.date}\u0000${row.period}\u0000${row.classCode}`;
 
@@ -46,8 +53,8 @@ async function insertRows(client, table, columns, rows, conflict = '') {
 
 const teacherColumns = [['teacher_id', 'teacherId'], ['code', 'code'], ['display_name', 'displayName']];
 const roomColumns = [['room_id', 'roomId'], ['data', 'data', JSON.stringify]];
-const studentColumns = [['student_id', 'studentId'], ['email', 'email']];
-const membershipColumns = [['student_id', 'studentId'], ['class_code', 'classCode']];
+const studentColumns = [['student_id_hash', 'studentIdHash'], ['email_hash', 'emailHash']];
+const membershipColumns = [['student_id_hash', 'studentIdHash'], ['class_code', 'classCode']];
 const classColumns = [['class_code', 'classCode'], ['class_name', 'className'], ['subject_code', 'subjectCode']];
 const lessonColumns = [['class_code', 'classCode'], ['day', 'day'], ['period', 'period'], ['start_time', 'startTime'], ['end_time', 'endTime'], ['room', 'room'], ['teacher_id', 'teacherId']];
 const variationColumns = [['date', 'date'], ['period', 'period'], ['class_code', 'classCode'], ['room', 'room'], ['teacher_id', 'teacherId'], ['replacing', 'replacing']];
@@ -98,10 +105,14 @@ async function saveRooms(rows) {
 
 async function saveStudents(rows) {
     if (!rows.length) return;
+    const hashedRows = rows.map((row) => ({
+        studentIdHash: hashIdentifier(row.studentId),
+        emailHash: hashIdentifier(row.email),
+    }));
     if (!db.hasDb()) {
         const current = state();
         const students = new Map(current.students);
-        rows.forEach((row) => students.set(row.studentId, row));
+        hashedRows.forEach((row) => students.set(row.studentIdHash, row));
         memory = { ...current, students };
         bump();
         return;
@@ -110,8 +121,8 @@ async function saveStudents(rows) {
         client,
         'liss_student_identities',
         studentColumns,
-        rows,
-        'ON CONFLICT (student_id) DO UPDATE SET email = EXCLUDED.email'
+        hashedRows,
+        'ON CONFLICT (student_id_hash) DO UPDATE SET email_hash = EXCLUDED.email_hash'
     ));
     bump();
 }
@@ -198,37 +209,43 @@ async function replaceEvents(startDate, endDate, rows) {
 
 /** Replaces the classes of the mentioned students, and leaves everyone else alone. */
 async function replaceMemberships(studentIds, rows) {
+    const hashedStudentIds = studentIds.map(hashIdentifier);
+    const hashedRows = rows.map((row) => ({
+        studentIdHash: hashIdentifier(row.studentId),
+        classCode: row.classCode,
+    }));
     if (!db.hasDb()) {
         const current = state();
-        const mentioned = new Set(studentIds);
+        const mentioned = new Set(hashedStudentIds);
         const memberships = new Map(current.memberships);
         for (const [key, row] of memberships) {
-            if (mentioned.has(row.studentId)) memberships.delete(key);
+            if (mentioned.has(row.studentIdHash)) memberships.delete(key);
         }
-        rows.forEach((row) => memberships.set(membershipKey(row), row));
+        hashedRows.forEach((row) => memberships.set(membershipKey(row), row));
         memory = { ...current, memberships };
         bump();
         return;
     }
     await db.withTransaction(async (client) => {
-        for (const batch of chunks(studentIds)) {
-            await client.query('DELETE FROM liss_class_memberships WHERE student_id = ANY($1::text[])', [batch]);
+        for (const batch of chunks(hashedStudentIds)) {
+            await client.query('DELETE FROM liss_class_memberships WHERE student_id_hash = ANY($1::text[])', [batch]);
         }
-        await insertRows(client, 'liss_class_memberships', membershipColumns, rows, 'ON CONFLICT DO NOTHING');
+        await insertRows(client, 'liss_class_memberships', membershipColumns, hashedRows, 'ON CONFLICT DO NOTHING');
     });
     bump();
 }
 
 /** Adds and removes a few classes for one student, for liss.changeClassMembership. */
 async function changeMemberships(studentId, outOfClasses, intoClasses) {
+    const studentIdHash = hashIdentifier(studentId);
     if (!db.hasDb()) {
         const current = state();
         const memberships = new Map(current.memberships);
         for (const classCode of outOfClasses) {
-            memberships.delete(membershipKey({ studentId, classCode }));
+            memberships.delete(membershipKey({ studentIdHash, classCode }));
         }
         for (const classCode of intoClasses) {
-            const row = { studentId, classCode };
+            const row = { studentIdHash, classCode };
             memberships.set(membershipKey(row), row);
         }
         memory = { ...current, memberships };
@@ -238,8 +255,8 @@ async function changeMemberships(studentId, outOfClasses, intoClasses) {
     await db.withTransaction(async (client) => {
         if (outOfClasses.length) {
             await client.query(
-                'DELETE FROM liss_class_memberships WHERE student_id = $1 AND class_code = ANY($2::text[])',
-                [studentId, outOfClasses]
+                'DELETE FROM liss_class_memberships WHERE student_id_hash = $1 AND class_code = ANY($2::text[])',
+                [studentIdHash, outOfClasses]
             );
         }
         if (intoClasses.length) {
@@ -247,7 +264,7 @@ async function changeMemberships(studentId, outOfClasses, intoClasses) {
                 client,
                 'liss_class_memberships',
                 membershipColumns,
-                intoClasses.map((classCode) => ({ studentId, classCode })),
+                intoClasses.map((classCode) => ({ studentIdHash, classCode })),
                 'ON CONFLICT DO NOTHING'
             );
         }
@@ -311,22 +328,23 @@ async function replaceBellTimes(rows) {
 }
 
 async function studentIdsByEmail(email) {
+    const emailHash = hashIdentifier(email);
     if (!db.hasDb()) {
-        return [...state().students.values()].filter((row) => row.email === email).map((row) => row.studentId);
+        return [...state().students.values()].filter((row) => row.emailHash === emailHash).map((row) => row.studentIdHash);
     }
-    const result = await db.query('SELECT student_id FROM liss_student_identities WHERE email = $1', [email]);
-    return result.rows.map((row) => row.student_id);
+    const result = await db.query('SELECT student_id_hash FROM liss_student_identities WHERE email_hash = $1', [emailHash]);
+    return result.rows.map((row) => row.student_id_hash);
 }
 
-async function classCodesByStudents(studentIds) {
-    if (!studentIds.length) return [];
+async function classCodesByStudents(studentIdHashes) {
+    if (!studentIdHashes.length) return [];
     if (!db.hasDb()) {
-        const wanted = new Set(studentIds);
+        const wanted = new Set(studentIdHashes);
         return [...state().memberships.values()]
-            .filter((row) => wanted.has(row.studentId))
+            .filter((row) => wanted.has(row.studentIdHash))
             .map((row) => row.classCode);
     }
-    const result = await db.query('SELECT class_code FROM liss_class_memberships WHERE student_id = ANY($1::text[])', [studentIds]);
+    const result = await db.query('SELECT class_code FROM liss_class_memberships WHERE student_id_hash = ANY($1::text[])', [studentIdHashes]);
     return result.rows.map((row) => row.class_code);
 }
 

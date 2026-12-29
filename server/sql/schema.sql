@@ -241,23 +241,15 @@ CREATE TABLE IF NOT EXISTS liss_teachers (
 );
 
 CREATE TABLE IF NOT EXISTS liss_student_identities (
-  student_id TEXT PRIMARY KEY,
-  email TEXT NOT NULL
+  student_id_hash TEXT PRIMARY KEY,
+  email_hash TEXT NOT NULL
 );
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'liss_student_identities' AND column_name = 'email'
-  ) THEN
-    CREATE INDEX IF NOT EXISTS liss_student_identity_email_idx ON liss_student_identities (email);
-  END IF;
-END $$;
+CREATE INDEX IF NOT EXISTS liss_student_identity_email_hash_idx ON liss_student_identities (email_hash);
 
 CREATE TABLE IF NOT EXISTS liss_class_memberships (
-  student_id TEXT NOT NULL,
+  student_id_hash TEXT NOT NULL,
   class_code TEXT NOT NULL,
-  PRIMARY KEY (student_id, class_code)
+  PRIMARY KEY (student_id_hash, class_code)
 );
 CREATE INDEX IF NOT EXISTS liss_class_membership_class_idx ON liss_class_memberships (class_code);
 
