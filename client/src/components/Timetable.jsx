@@ -155,9 +155,6 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
     }
 
     const subjectIndex = indexSubjects(resolvedCompleteTimetable);
-    const firstClassRow = dayRows.findIndex(({ row }) => !row.isBreak);
-    const currentClassRow = dayRows.findIndex(({ row }) => row.isCurrent && !row.isBreak);
-    const homepetRow = currentClassRow >= 0 ? currentClassRow : firstClassRow;
 
     const currentMinutes = !showNow || viewedKey > todayKey
         ? -1
@@ -338,6 +335,9 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
     };
 
     const dayRows = routineData.map(row => ({ row }));
+    const firstClassRow = dayRows.findIndex(({ row }) => !row.isBreak);
+    const currentClassRow = dayRows.findIndex(({ row }) => row.isCurrent && !row.isBreak);
+    const homepetRow = currentClassRow >= 0 ? currentClassRow : firstClassRow;
 
     return (
         <MotionConfig reducedMotion="user">
