@@ -531,8 +531,8 @@ const SettingsView = ({
                     dot={canvasLinksMissing}
                     onClick={() => setView('canvas-links')}
                 />
-                <Row title="Tap to open Canvas">
-                    <Switch checked={canvasLinksEnabled} onChange={setCanvasLinksEnabled} label="Tap to open Canvas" />
+                <Row title="Tap to open LMS">
+                    <Switch checked={canvasLinksEnabled} onChange={setCanvasLinksEnabled} label="Tap to open LMS" />
                 </Row>
             </Section>
 

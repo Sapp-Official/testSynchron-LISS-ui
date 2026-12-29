@@ -320,7 +320,10 @@ const pickBestClass = (rawClasses, classIndex) => {
 
 const classifyBell = (periodId, hasClass, classObj) => {
     const id = String(periodId ?? '').toUpperCase().trim();
-    if (id === 'RC' || String(classObj?.type || '').toLowerCase() === 'rollclass') {
+    const classCode = String(classObj?.classCode || '').toUpperCase().trim();
+    const courseName = String(classObj?.courseName || classObj?.title || '').toLowerCase().trim();
+    const isRcClass = /(?:^|\d|\s)RC(?:\s*\d+)?$/i.test(classCode) || /^roll\s*call\b/i.test(courseName);
+    if (id === 'RC' || String(classObj?.type || '').toLowerCase() === 'rollclass' || isRcClass) {
         return { bellDisplay: 'Roll Call', isBreak: true, isRealBreak: false, isRollCall: true };
     }
     if (id === 'R') {

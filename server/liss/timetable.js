@@ -99,6 +99,24 @@ const loadBellTimes = async () => {
     return bellCache.rows;
 };
 
+const titleCaseWord = (word) => word
+    .split('-')
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1).toLowerCase() : ''))
+    .join('-');
+
+/** Formats "EDWARDS, Paula" as "P Edwards". */
+const formatTeacherName = (value) => {
+    const text = String(value || '').trim();
+    if (!text) return '';
+    const comma = text.indexOf(',');
+    if (comma === -1) return text;
+    const surname = text.slice(0, comma).trim().split(/\s+/).map(titleCaseWord).join(' ');
+    const given = text.slice(comma + 1).trim();
+    const initial = given ? given[0].toUpperCase() : '';
+    if (!initial) return surname;
+    return `${initial} ${surname}`;
+};
+
 const teacherNames = async (lessons, variations = []) => {
     const keys = [...new Set(
         [...lessons.map((lesson) => lesson.teacherId), ...variations.map((change) => change.teacherId)]
@@ -108,8 +126,9 @@ const teacherNames = async (lessons, variations = []) => {
     const rows = await store.teachersByKeys(keys);
     const names = new Map();
     for (const row of rows) {
-        names.set(row.teacherId, row.displayName);
-        if (row.code) names.set(row.code, row.displayName);
+        const displayName = formatTeacherName(row.displayName);
+        names.set(row.teacherId, displayName);
+        if (row.code) names.set(row.code, displayName);
     }
     return names;
 };
@@ -215,7 +234,13 @@ const resolveLesson = (lesson, change, staffNames) => {
     };
 };
 
+const normalizeHexColour = (value) => {
+    const hex = String(value || '').trim().replace(/^#/, '');
+    return /^[0-9a-fA-F]{6}$/.test(hex) ? `#${hex.toUpperCase()}` : '';
+};
+
 const buildDay = ({ cycleDay, date, lessons, classes, names, staffNames, variations, bellRows, yearGroup }) => {
+    const classColours = new Map(classes.map((cls) => [cls.classCode, normalizeHexColour(cls.colour)]));
     const slots = slotsForDay(cycleDay, bellRows, lessons);
     if (!slots) return null;
     const dayLessons = new Map();
@@ -240,6 +265,8 @@ const buildDay = ({ cycleDay, date, lessons, classes, names, staffNames, variati
                     : null,
                 roomCode: resolved.room || '',
             };
+            const colour = classColours.get(lesson.classCode);
+            if (colour) entry.colour = colour;
             if (resolved.roomChanged) entry.roomVariationType = 'ROOM';
             if (resolved.teacherChanged) entry.teacherVariationType = 'SUBSTITUTE';
             entries.push(entry);

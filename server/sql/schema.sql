@@ -256,8 +256,10 @@ CREATE INDEX IF NOT EXISTS liss_class_membership_class_idx ON liss_class_members
 CREATE TABLE IF NOT EXISTS liss_classes (
   class_code TEXT PRIMARY KEY,
   class_name TEXT NOT NULL DEFAULT '',
-  subject_code TEXT NOT NULL DEFAULT ''
+  subject_code TEXT NOT NULL DEFAULT '',
+  colour TEXT NOT NULL DEFAULT ''
 );
+ALTER TABLE liss_classes ADD COLUMN IF NOT EXISTS colour TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS liss_timetable_lessons (
   class_code TEXT NOT NULL,

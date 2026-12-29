@@ -55,7 +55,7 @@ const teacherColumns = [['teacher_id', 'teacherId'], ['code', 'code'], ['display
 const roomColumns = [['room_id', 'roomId'], ['data', 'data', JSON.stringify]];
 const studentColumns = [['student_id_hash', 'studentIdHash'], ['email_hash', 'emailHash']];
 const membershipColumns = [['student_id_hash', 'studentIdHash'], ['class_code', 'classCode']];
-const classColumns = [['class_code', 'classCode'], ['class_name', 'className'], ['subject_code', 'subjectCode']];
+const classColumns = [['class_code', 'classCode'], ['class_name', 'className'], ['subject_code', 'subjectCode'], ['colour', 'colour']];
 const lessonColumns = [['class_code', 'classCode'], ['day', 'day'], ['period', 'period'], ['start_time', 'startTime'], ['end_time', 'endTime'], ['room', 'room'], ['teacher_id', 'teacherId']];
 const variationColumns = [['date', 'date'], ['period', 'period'], ['class_code', 'classCode'], ['room', 'room'], ['teacher_id', 'teacherId'], ['replacing', 'replacing']];
 const bellColumns = [['id', 'id'], ['data', 'data', JSON.stringify]];
@@ -142,7 +142,7 @@ async function saveClasses(rows) {
         'liss_classes',
         classColumns,
         rows,
-        'ON CONFLICT (class_code) DO UPDATE SET class_name = EXCLUDED.class_name, subject_code = EXCLUDED.subject_code'
+        'ON CONFLICT (class_code) DO UPDATE SET class_name = EXCLUDED.class_name, subject_code = EXCLUDED.subject_code, colour = EXCLUDED.colour'
     ));
     bump();
 }
@@ -355,7 +355,7 @@ async function classesByCodes(classCodes) {
         return [...state().classes.values()].filter((row) => wanted.has(row.classCode));
     }
     const result = await db.query(
-        'SELECT class_code AS "classCode", class_name AS "className", subject_code AS "subjectCode" FROM liss_classes WHERE class_code = ANY($1::text[])',
+        'SELECT class_code AS "classCode", class_name AS "className", subject_code AS "subjectCode", colour FROM liss_classes WHERE class_code = ANY($1::text[])',
         [classCodes]
     );
     return result.rows;
@@ -416,7 +416,7 @@ async function allRooms() {
 
 async function allClasses() {
     if (!db.hasDb()) return [...state().classes.values()];
-    const result = await db.query('SELECT class_code AS "classCode", class_name AS "className", subject_code AS "subjectCode" FROM liss_classes');
+    const result = await db.query('SELECT class_code AS "classCode", class_name AS "className", subject_code AS "subjectCode", colour FROM liss_classes');
     return result.rows;
 }
 

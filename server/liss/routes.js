@@ -283,6 +283,7 @@ async function handleRpc(request, res) {
                             classCode: str(row, 'ClassCode'),
                             className: str(row, 'ClassName', 'CourseName', 'SubjectName'),
                             subjectCode: str(row, 'SubjectCode', 'CourseCode'),
+                            colour: str(row, 'Colour', 'Color').trim(),
                         })),
                     (row) => row.classCode
                 );
