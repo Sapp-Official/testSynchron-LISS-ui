@@ -149,8 +149,8 @@ const SubjectColoursView = ({ onBack, onColoursChange, completeTimetable, curren
             const current = {};
             Object.entries(subjects).forEach(([key, subject]) => {
                 if (!matchesStudentYear(key, year)) return;
-                const colour = subject?.colour || stored[key];
-                if (colour) current[key] = colour;
+                const colour = subject?.colour || stored[key] || '#F4C430';
+                current[key] = colour;
             });
             return current;
         }

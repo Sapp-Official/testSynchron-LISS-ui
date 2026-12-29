@@ -78,7 +78,7 @@ const PeriodCard = ({ period, bell, label, isCurrent, justStarted, isNext, curre
                 <div className="flex items-center gap-2 min-w-0">
                     <h3 className="relative top-[1px] truncate text-[15px] font-medium text-zinc-900 dark:text-zinc-50 sm:flex-1" title={name || undefined}>
                         <span className="lg:hidden">{shortName || title || 'Free Period'}</span>
-                        <span className="hidden lg:inline">{title || name || 'Free Period'}</span>
+                        <span className="hidden lg:inline">{name || title || 'Free Period'}</span>
                     </h3>
                 </div>
             </div>

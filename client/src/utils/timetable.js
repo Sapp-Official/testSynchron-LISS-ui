@@ -388,14 +388,15 @@ export const normalizeV2Day = (raw, classIndex = null) => {
             const bellId = String(slot?.period ?? '').trim();
             const entry = pickBestClass(slot?.classes, classIndex);
             const cls = entry?.class || null;
-            const meta = slot?.bellKind
+            const rcMeta = classifyBell(bellId, Boolean(cls), cls);
+            const meta = slot?.bellKind && !rcMeta.isRollCall
                 ? {
                     bellDisplay: String(slot.bellLabel || bellId || ''),
                     isBreak: slot.bellKind !== 'class',
                     isRealBreak: slot.bellKind === 'break',
                     isRollCall: slot.bellKind === 'home',
                 }
-                : classifyBell(bellId, Boolean(cls), cls);
+                : rcMeta;
 
             if (cls && !meta.isRollCall) addSubject(subjects, cls);
 
