@@ -294,7 +294,19 @@ const resolveEntry = (entry, classIndex) => {
     if (typeof cls === 'string') {
         cls = classIndex?.get(cls) || classIndex?.get(lastIriSegment(cls)) || { classCode: lastIriSegment(cls) };
     } else if (!cls && entry.classCode) {
-        cls = classIndex?.get(String(entry.classCode).trim()) || { classCode: String(entry.classCode).trim() };
+        const code = String(entry.classCode).trim();
+        const indexed = classIndex?.get(code);
+        cls = indexed
+            ? {
+                ...indexed,
+                courseName: indexed.courseName || entry.courseName,
+                yearGroup: indexed.yearGroup ?? entry.yearGroup,
+            }
+            : {
+                classCode: code,
+                courseName: entry.courseName,
+                yearGroup: entry.yearGroup,
+            };
     }
     const teacher = entry.teacher && typeof entry.teacher === 'object'
         ? entry.teacher
@@ -564,12 +576,12 @@ export const buildDaySlots = (dayData) => {
 
     const rows = dayData.periods
         .map((period, index) => {
-            if (period.isRollCall) return null;
             if (period.isRealBreak && String(period.bell) === '0') return null;
 
+            const isRollCall = Boolean(period.isRollCall);
             const isRealBreak = Boolean(period.isRealBreak);
-            const isSportOrScripture = !isRealBreak && isSportOrScripturePeriod(period);
-            const isBreak = isRealBreak || isSportOrScripture;
+            const isSportOrScripture = !isRealBreak && !isRollCall && isSportOrScripturePeriod(period);
+            const isBreak = isRealBreak || isRollCall || isSportOrScripture;
             const startMin = getMinutes(period.time);
             const endMin = period.endTime ? getMinutes(period.endTime) : startMin + 60;
 
@@ -577,6 +589,8 @@ export const buildDaySlots = (dayData) => {
             if (isBreak) {
                 if (isRealBreak) {
                     label = (period.title || period.bellDisplay || '').replace(/\s*\d+$/, '');
+                } else if (isRollCall) {
+                    label = 'Roll Call';
                 } else {
                     const rawLabel = period.fullTitle || period.title || '';
                     const isSportCode = /^\d*sp[\s-]?\d*$/i.test((period.title || '').trim());
