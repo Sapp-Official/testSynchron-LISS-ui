@@ -2,8 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowLeft, KeyRound, X } from 'lucide-react';
 import { passkeyBrowserMessage, sendOtp, signInWithPasskey, verifyOtp } from '../services/api';
+import { useCurtain } from './loader/curtain';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+const AuthLoadingHold = ({ message }) => {
+    useCurtain({
+        wait: 0,
+        message,
+        hint: 'If your browser asks for local network access, choose Allow so Synchron can finish signing you in.'
+    });
+    return null;
+};
 
 const explain = (error) => {
     const browserMessage = passkeyBrowserMessage(error, { signIn: true });
@@ -35,6 +45,7 @@ const SignInDialog = ({ onClose }) => {
     const [busy, setBusy] = useState(false);
     const [resending, setResending] = useState(false);
     const [passkeyBusy, setPasskeyBusy] = useState(false);
+    const [authProcessing, setAuthProcessing] = useState(false);
     const [error, setError] = useState('');
     const [info, setInfo] = useState('');
     const firstFieldRef = useRef(null);
@@ -56,12 +67,14 @@ const SignInDialog = ({ onClose }) => {
         setPasskeyBusy(true);
         setError('');
         setInfo('');
+        setAuthProcessing(true);
         try {
             await signInWithPasskey();
             window.location.assign('/');
         } catch (err) {
             setError(explain(err));
             setPasskeyBusy(false);
+            setAuthProcessing(false);
         }
     };
 
@@ -99,12 +112,14 @@ const SignInDialog = ({ onClose }) => {
         }
         setBusy(true);
         setError('');
+        setAuthProcessing(true);
         try {
             await verifyOtp(normalizedEmail, otp);
             window.location.assign('/');
         } catch (err) {
             setError(explain(err));
             setBusy(false);
+            setAuthProcessing(false);
         }
     };
 
@@ -131,6 +146,8 @@ const SignInDialog = ({ onClose }) => {
     };
 
     return (
+        <>
+        {authProcessing && <AuthLoadingHold message={passkeyBusy ? 'Signing you in with your passkey' : 'Signing you in'} />}
         <motion.div
             className="fixed inset-0 z-50 flex items-center justify-center p-4"
             initial={{ opacity: 0 }}
@@ -282,6 +299,7 @@ const SignInDialog = ({ onClose }) => {
                 )}
             </motion.div>
         </motion.div>
+        </>
     );
 };
 
