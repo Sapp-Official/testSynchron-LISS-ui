@@ -156,6 +156,14 @@ const toKind = (period, rawType) => {
     return 'class';
 };
 
+const formatBellLabel = (period) => {
+    const lunch = /^L(\d*)$/i.exec(period);
+    if (lunch) return lunch[1] ? `Lunch ${lunch[1]}` : 'Lunch';
+    const recess = /^R(\d*)$/i.exec(period);
+    if (recess) return recess[1] ? `Recess ${recess[1]}` : 'Recess';
+    return /^\d+$/.test(period) ? `Period ${period}` : period.slice(0, 24);
+};
+
 /** Turns the LISS bell rows into ordered slots for one day of the cycle. */
 const bellSlots = (rows, cycleDay) => {
     const parsed = rows.map((row) => row.data).filter((row) => row && typeof row === 'object');
@@ -179,7 +187,7 @@ const bellSlots = (rows, cycleDay) => {
         seen.add(id);
         slots.push({
             id,
-            label: /^\d+$/.test(period) ? `Period ${period}` : period.slice(0, 24),
+            label: formatBellLabel(period),
             kind: toKind(period, row.Type),
             start,
             end,

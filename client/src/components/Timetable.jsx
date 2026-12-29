@@ -397,10 +397,17 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
             {viewMode === 'daily' ? (
                 <>
                 <ol className="-mx-3 space-y-1">
-                    {dayRows.map(({ row: data }, rowIndex) => (
+                    {dayRows.map(({ row: data }, rowIndex) => {
+                        const described = describeClass(data.periodInfo, null, subjectIndex);
+                        return (
                         <PeriodCard
                             key={`${viewedKey}-${data.bellId}-${data.index}`}
-                            period={data.periodInfo}
+                            period={{
+                                ...data.periodInfo,
+                                fullTitle: described.name || data.periodInfo.fullTitle,
+                                shortName: described.shortName || data.periodInfo.shortName,
+                                colour: described.colour || data.periodInfo.colour,
+                            }}
                             bell={data.bell}
                             label={data.label}
                             isBreak={data.isBreak}
@@ -409,14 +416,15 @@ const Timetable = ({ timetableData, completeTimetable, railTimetable, viewMode =
                             justStarted={data.bellId === startedBell}
                             isNext={data.isNext}
                             routineIndex={data.index}
-                            currentMinutes={viewedKey === todayKey ? currentMinutes : -1}
+                            currentMinutes={viewedKey === todayKey && currentMinutes < lastMin ? currentMinutes : -1}
                             startMinutes={data.startMin}
                             endMinutes={data.endMin}
                             canvasLink={getLink(data.periodInfo.title, data.periodInfo.year)}
                             linksEnabled={linksEnabled}
                             homepet={rowIndex === homepetRow ? homepet : null}
                         />
-                    ))}
+                        );
+                    })}
                     {routineData.length > 0 && (
                         <li className="flex items-center gap-3 px-2.5 sm:px-3 py-1.5">
                             <span className="w-[3.25rem] shrink-0 text-right text-[12px] tabular-nums text-zinc-500 dark:text-zinc-400">
