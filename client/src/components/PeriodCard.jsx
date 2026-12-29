@@ -114,9 +114,6 @@ const PeriodCard = ({ period, bell, label, isCurrent, justStarted, isNext, curre
         >
             {homepet}
             <span className={`absolute -left-[4.125rem] top-1/2 -translate-y-1/2 w-[3.25rem] text-right text-[12px] tabular-nums sm:-left-[4rem] ${isCurrent ? 'font-medium text-zinc-900 dark:text-white' : 'text-zinc-500 dark:text-zinc-400'}`}>{formatTime12Hour(bell.time)}</span>
-            {!colour && isCurrent && (
-                <span aria-hidden className="absolute -left-1 top-2 bottom-2 w-[3px] rounded-full bg-accent" />
-            )}
             {hasCanvasLink ? (
                 <a
                     href={canvasLink}
