@@ -1,4 +1,4 @@
-const { ConfigError, emailFrom, resendKey } = require('./env');
+const { ConfigError, appUrl, emailFrom, resendKey } = require('./env');
 const { isProduction } = require('./security');
 
 /** Emails go through Resend. Without a key, development prints them to the server console. */
@@ -6,11 +6,17 @@ const { isProduction } = require('./security');
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const INK = '#1c1a17';
-const SOFT = '#6b645a';
-const CREAM = '#f6f1e7';
-const PAPER = '#fffdf8';
-const LINE = '#e6decf';
+const MONO = "ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace";
+
+const PAGE = '#f5eee2';
+const PANEL = '#fbf6ed';
+const CARD = '#fffcf6';
+const LINE = '#e2dacb';
+const INK = '#181512';
+const INK_2 = '#5a544a';
+const INK_3 = '#6c6458';
+
+const logoUrl = () => `${appUrl() ?? 'https://liss.synchron.work'}/synchron-ring-warm-icon.png`;
 
 const codePage = (heading, body, otp, after) => `<!doctype html>
 <html lang="en-AU">
@@ -20,16 +26,21 @@ const codePage = (heading, body, otp, after) => `<!doctype html>
 <meta name="color-scheme" content="light">
 <title>${escape(heading)}</title>
 </head>
-<body style="margin:0;padding:0;background:${CREAM};">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${CREAM};">
+<body style="margin:0;padding:0;background:${PAGE};color:${INK};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${PAGE};">
 <tr><td align="center" style="padding:40px 16px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;">
-<tr><td style="padding:0 4px 20px;font:600 15px/1 ${FONT};color:${INK};letter-spacing:-0.01em;">Synchron<span style="color:${SOFT};letter-spacing:3px;" aria-hidden="true">&nbsp;&middot;&middot;&middot;&middot;&middot;</span></td></tr>
-<tr><td style="background:${PAPER};border:1px solid ${LINE};border-radius:16px;padding:32px 28px 16px;">
-<h1 style="margin:0 0 12px;font:600 24px/1.25 ${FONT};letter-spacing:-0.02em;color:${INK};">${escape(heading)}</h1>
-${body.map((text) => `<p style="margin:0 0 16px;font:400 16px/1.55 ${FONT};color:${INK};">${escape(text)}</p>`).join('\n')}
-<p style="margin:12px 0 24px;padding:14px 18px;background:${CREAM};border:1px solid ${LINE};border-radius:12px;font:600 28px/1.2 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;letter-spacing:6px;text-align:center;color:${INK};">${escape(otp)}</p>
-<p style="margin:0 0 16px;font:400 14px/1.55 ${FONT};color:${SOFT};">${escape(after)}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:440px;">
+<tr><td style="padding:0 2px 16px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td valign="middle" style="padding-right:8px;"><img src="${escape(logoUrl())}" width="24" height="24" alt="" style="display:block;width:24px;height:24px;border-radius:6px;border:0;"></td>
+<td valign="middle" style="font:600 15px/1 ${FONT};color:${INK};letter-spacing:-0.015em;">Synchron</td>
+</tr></table>
+</td></tr>
+<tr><td style="background:${CARD};border:1px solid ${LINE};border-radius:14px;padding:28px 24px 12px;">
+<h1 style="margin:0 0 10px;font:600 22px/1.25 ${FONT};letter-spacing:-0.02em;color:${INK};">${escape(heading)}</h1>
+${body.map((text) => `<p style="margin:0 0 18px;font:400 15px/1.5 ${FONT};color:${INK_2};">${escape(text)}</p>`).join('\n')}
+<p style="margin:0 0 20px;padding:14px 16px;background:${PANEL};border:1px solid ${LINE};border-radius:10px;font:600 28px/1.2 ${MONO};font-variant-numeric:tabular-nums;letter-spacing:6px;text-align:center;color:${INK};">${escape(otp)}</p>
+<p style="margin:0 0 16px;font:400 13px/1.5 ${FONT};color:${INK_3};">${escape(after)}</p>
 </td></tr>
 </table>
 </td></tr>
@@ -39,8 +50,8 @@ ${body.map((text) => `<p style="margin:0 0 16px;font:400 16px/1.55 ${FONT};color
 
 const otpEmail = (otp, expiresInMinutes = 10) => {
     const heading = 'Sign in to Synchron';
-    const body = [`Enter this code to verify your email and sign in. It works once, for ${expiresInMinutes} minutes.`];
-    const after = "If you didn't ask for this, ignore it and nothing will happen.";
+    const body = [`Enter this code to sign in. It expires in ${expiresInMinutes} minutes.`];
+    const after = "If you didn't ask for this, ignore it.";
     return {
         subject: `Your Synchron code: ${otp}`,
         text: [heading, otp, ...body, after, 'Synchron'].join('\n\n'),
