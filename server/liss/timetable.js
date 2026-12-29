@@ -1,4 +1,3 @@
-const { createHmac } = require('crypto');
 const store = require('./store');
 
 const TIME_ZONE = 'Australia/Sydney';
@@ -55,10 +54,9 @@ const yearFromCode = (classCode) => {
     return year >= 7 && year <= 12 ? year : null;
 };
 
-const hashEmail = (email) => {
-    const salt = process.env.LISS_HASH_SALT || '';
-    if (!salt || !email) return null;
-    return createHmac('sha256', salt).update(String(email).trim().toLowerCase()).digest('hex');
+const normalizeEmail = (email) => {
+    const normalized = String(email || '').trim().toLowerCase();
+    return normalized || null;
 };
 
 const classNames = (classes) => new Map(
@@ -68,17 +66,17 @@ const classNames = (classes) => new Map(
 /** Cached per store revision, so the UI's burst of timetable requests hits the database once. */
 const studentCache = new Map();
 
-/** The student's classes and lessons, found by the hash of their email. Null when LISS has not sent them. */
+/** The student's classes and lessons, found by their email. Null when LISS has not sent them. */
 const loadStudent = async (email) => {
-    const emailHash = hashEmail(email);
-    if (!emailHash) return null;
+    const normalizedEmail = normalizeEmail(email);
+    if (!normalizedEmail) return null;
     const revision = store.revision();
-    const hit = studentCache.get(emailHash);
+    const hit = studentCache.get(normalizedEmail);
     if (hit && hit.revision === revision) return hit.student;
     const read = async () => {
-        const hashes = await store.studentHashesByEmail(emailHash);
-        if (!hashes.length) return null;
-        const codes = await store.classCodesByStudents(hashes);
+        const studentIds = await store.studentIdsByEmail(normalizedEmail);
+        if (!studentIds.length) return null;
+        const codes = await store.classCodesByStudents(studentIds);
         if (!codes.length) return null;
         const [classes, lessons] = await Promise.all([
             store.classesByCodes(codes),
@@ -88,7 +86,7 @@ const loadStudent = async (email) => {
     };
     const student = await read();
     if (studentCache.size > 2000) studentCache.delete(studentCache.keys().next().value);
-    studentCache.set(emailHash, { revision, student });
+    studentCache.set(normalizedEmail, { revision, student });
     return student;
 };
 

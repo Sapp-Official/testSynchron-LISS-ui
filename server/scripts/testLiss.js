@@ -4,8 +4,8 @@ require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env') });
 
 const endpoint = process.env.LISS_TEST_URL || process.env.LISS_TARGET_URL || process.env.LISS_URL || 'http://localhost:8080/api/liss';
 const school = process.env.LISS_SCHOOL_CODE?.trim() || process.env.LISS_SCHOOL?.trim();
-if (!school || !process.env.LISS_USERNAME || !process.env.LISS_PASSWORD || !process.env.LISS_HASH_SALT) {
-    throw new Error('Set LISS_SCHOOL_CODE (or LISS_SCHOOL), LISS_USERNAME, LISS_PASSWORD and LISS_HASH_SALT in server/.env or the environment before running this script.');
+if (!school || !process.env.LISS_USERNAME || !process.env.LISS_PASSWORD) {
+    throw new Error('Set LISS_SCHOOL_CODE (or LISS_SCHOOL), LISS_USERNAME and LISS_PASSWORD in server/.env or the environment before running this script.');
 }
 // This replaces the timetable, bell times and daily changes on whatever it's pointed at, so never point it at a real school.
 const auth = {

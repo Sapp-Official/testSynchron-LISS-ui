@@ -233,7 +233,7 @@ ALTER TABLE system_state DROP COLUMN IF EXISTS ai_model;
 ALTER TABLE system_state DROP COLUMN IF EXISTS ai_disabled;
 ALTER TABLE system_state DROP COLUMN IF EXISTS ai_features;
 
--- LISS data. Student ids and emails are keyed HMACs only, never kept as sent.
+-- LISS data.
 CREATE TABLE IF NOT EXISTS liss_teachers (
   teacher_id TEXT PRIMARY KEY,
   code TEXT NOT NULL DEFAULT '',
@@ -241,15 +241,15 @@ CREATE TABLE IF NOT EXISTS liss_teachers (
 );
 
 CREATE TABLE IF NOT EXISTS liss_student_identities (
-  student_id_hash TEXT PRIMARY KEY,
-  email_hash TEXT NOT NULL
+  student_id TEXT PRIMARY KEY,
+  email TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS liss_student_identity_email_idx ON liss_student_identities (email_hash);
+CREATE INDEX IF NOT EXISTS liss_student_identity_email_idx ON liss_student_identities (email);
 
 CREATE TABLE IF NOT EXISTS liss_class_memberships (
-  student_id_hash TEXT NOT NULL,
+  student_id TEXT NOT NULL,
   class_code TEXT NOT NULL,
-  PRIMARY KEY (student_id_hash, class_code)
+  PRIMARY KEY (student_id, class_code)
 );
 CREATE INDEX IF NOT EXISTS liss_class_membership_class_idx ON liss_class_memberships (class_code);
 

@@ -1,4 +1,4 @@
-const { createHmac, timingSafeEqual } = require('crypto');
+const { timingSafeEqual } = require('crypto');
 const store = require('./store');
 const { getLissTimetable, readPortal, sydneyDate } = require('./timetable');
 const webcal = require('../webcal');
@@ -32,7 +32,6 @@ const timeKey = (value) => {
     return `${String(match[1]).padStart(2, '0')}:${match[2]}`;
 };
 
-const hash = (salt, value) => createHmac('sha256', salt).update(value).digest('hex');
 const equal = (provided, expected) => {
     if (typeof provided !== 'string' || !expected) return false;
     const left = Buffer.from(provided);
@@ -161,12 +160,6 @@ async function handleRpc(request, res) {
         && equal(auth.Password, process.env.LISS_PASSWORD);
     if (!authenticated) return fault(res, request, -32001, 'Authentication failed');
 
-    const salt = process.env.LISS_HASH_SALT;
-    const requireSalt = () => {
-        if (salt) return true;
-        fault(res, request, -32603, 'Server configuration error', 500);
-        return false;
-    };
     const readList = (index) => arr(params[index]);
 
     try {
@@ -233,51 +226,48 @@ async function handleRpc(request, res) {
                 return reply(res, request, '');
             }
             case 'liss.publishStudents': {
-                if (!requireSalt()) return;
                 const rows = readList(2);
                 const values = once(
                     rows
                         .filter((row) => str(row, 'StudentId', 'StudentCode') && str(row, 'Email').trim())
                         .map((row) => ({
-                            studentIdHash: hash(salt, str(row, 'StudentId', 'StudentCode')),
-                            emailHash: hash(salt, str(row, 'Email').trim().toLowerCase()),
+                            studentId: str(row, 'StudentId', 'StudentCode'),
+                            email: str(row, 'Email').trim().toLowerCase(),
                         })),
-                    (row) => row.studentIdHash
+                    (row) => row.studentId
                 );
                 if (rows.length && !values.length) return fault(res, request, -32602, 'Invalid params');
                 await store.saveStudents(values);
                 return reply(res, request, '');
             }
             case 'liss.publishClassMemberships': {
-                if (!requireSalt()) return;
                 // The array may come before or after the asAtDate, depending on the provider.
                 const rows = arr(params.find((param, index) => index > 0 && Array.isArray(param)));
                 const today = sydneyDate();
                 const everything = rows
                     .filter((row) => str(row, 'StudentId', 'StudentCode') && str(row, 'ClassCode'))
                     .map((row) => ({
-                        studentIdHash: hash(salt, str(row, 'StudentId', 'StudentCode')),
+                        studentId: str(row, 'StudentId', 'StudentCode'),
                         classCode: str(row, 'ClassCode'),
                         ends: dateKey(field(row, 'EndDate')),
                     }));
                 if (rows.length && !everything.length) return fault(res, request, -32602, 'Invalid params');
-                const students = [...new Set(everything.map((row) => row.studentIdHash))];
+                const students = [...new Set(everything.map((row) => row.studentId))];
                 const values = once(
                     everything
                         .filter((row) => !isDate(row.ends) || row.ends >= today)
-                        .map(({ studentIdHash, classCode }) => ({ studentIdHash, classCode })),
-                    (row) => `${row.studentIdHash} ${row.classCode}`
+                        .map(({ studentId, classCode }) => ({ studentId, classCode })),
+                    (row) => `${row.studentId} ${row.classCode}`
                 );
                 await store.replaceMemberships(students, values);
                 return reply(res, request, '');
             }
             case 'liss.changeClassMembership': {
-                if (!requireSalt()) return;
                 const studentId = typeof params[1] === 'string' || typeof params[1] === 'number' ? String(params[1]) : '';
                 if (!studentId) return fault(res, request, -32602, 'Invalid params');
                 const outList = (Array.isArray(params[3]) ? params[3] : []).map(String).filter(Boolean);
                 const intoList = (Array.isArray(params[4]) ? params[4] : []).map(String).filter(Boolean);
-                await store.changeMemberships(hash(salt, studentId), outList, intoList);
+                await store.changeMemberships(studentId, outList, intoList);
                 return reply(res, request, '');
             }
             case 'liss.publishClasses': {

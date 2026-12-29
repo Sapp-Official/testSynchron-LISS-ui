@@ -37,7 +37,7 @@ Passkeys use the site's own address and `BETTER_AUTH_SECRET`. Set `NEXT_PUBLIC_A
 Sessions, codes, passkeys and passkey challenges use the configured Postgres database, or memory when no database is set.
 Google sign-in from Synchron-LISS is not ported yet.
 Timetables come from the LISS receiver at `POST /api/liss`
-(credentials in `LISS_SCHOOL_CODE` or legacy `LISS_SCHOOL`, plus `LISS_USERNAME`, `LISS_PASSWORD` and `LISS_HASH_SALT`, set in `server/.env`).
+(credentials in `LISS_SCHOOL_CODE` or legacy `LISS_SCHOOL`, plus `LISS_USERNAME` and `LISS_PASSWORD`, set in `server/.env`).
 `GET /api/timetable` returns the signed-in student's LISS timetable. Without LISS
 data, the app falls back to the made-up data in `src/services/mockData.js` and
 empty timetable days.
